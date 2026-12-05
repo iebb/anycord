@@ -1,0 +1,44 @@
+{
+  "name": "anycord",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "description": "A workspace client for Telegram forums",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --watch server/index.js --dev",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "desktop": "npm run build && electron .",
+    "desktop:package": "npm run build && electron-packager . Anycord --out=release --overwrite --asar --ignore='^/(src|mobile|android|ios|release|test|\\.env.*|capacitor\\.config\\.ts|vite\\.config\\.js)(/|$)'",
+    "mobile:sync": "npm run build && cap sync",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/space-grotesk": "^5.3.0",
+    "big-integer": "^1.6.52",
+    "express": "^5.3.0",
+    "lucide-react": "^1.88.0",
+    "multer": "^2.5.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "teleproto": "^1.236.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/ios": "^8.6.3",
+    "@electron/packager": "^19.1.1",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^40.10.6",
+    "playwright": "^1.65.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

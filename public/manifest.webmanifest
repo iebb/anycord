@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "Anycord",
+  "short_name": "Anycord",
+  "description": "Chat with your communities.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#161819",
+  "theme_color": "#161819",
+  "icons": [
+    { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
+  ]
+}
