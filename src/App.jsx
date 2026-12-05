@@ -437,9 +437,11 @@ export function App() {
   return <>
     {ready ? <Workspace key={user?.id || 'demo'} api={user ? live : sample} isDemo={!user} user={user || demoUser}
       openAuth={() => setAuth(true)} openConnection={openConnection} signOut={signOut} onSessionError={onSessionError} /> :
-      <main className="boot"><img src="/icon-192.png" alt="" /><p>Opening Anycord…</p></main>}
+      <main className="boot"><img src="/icon-192.png" alt="" /><p>Opening Anycord…</p>
+        {openConnection && <button className="secondary" onClick={openConnection}>Connection settings</button>}
+      </main>}
     {settingsOpen && <ConnectionSettings close={() => { setSettingsOpen(false); if (!user) setAuth(true); }} />}
-    {auth && <AuthDialog openConnection={openConnection} connection={connection?.url || connectionLabels[connection?.mode]} available={authAvailable} configured={configured} close={() => setAuth(false)} onSignedIn={onSignedIn} />}
+    {auth && !settingsOpen && <AuthDialog openConnection={openConnection} connection={connection?.url || connectionLabels[connection?.mode]} available={authAvailable} configured={configured} close={() => setAuth(false)} onSignedIn={onSignedIn} />}
     {expired && <Modal title="Session expired" close={() => setExpired(false)}>
       <p>Sign in to reopen your Telegram servers.</p><div className="dialog-actions"><button className="primary" onClick={() => {
         setExpired(false); setAuth(true);

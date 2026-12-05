@@ -74,7 +74,12 @@ try {
   await exit;
   await page.goto(await boot());
   await page.getByText('SOCKS5 proxy', { exact: true }).waitFor();
-  console.log('Mobile opened the sign-in screen directly and remembered the selected proxy after restart.');
+  // An unreachable hosted server must never lock the user out of the local settings.
+  await page.route('**/api/auth/status', () => {});
+  await page.reload();
+  await page.getByRole('button', { name: 'Connection settings' }).click();
+  await page.getByRole('dialog', { name: 'Connection settings' }).waitFor();
+  console.log('Mobile opened direct sign-in, remembered its proxy, and kept connection settings accessible offline.');
 } finally {
   child?.kill();
   await browser?.close();

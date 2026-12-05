@@ -38,8 +38,14 @@ function hostedApi(origin, request = https.request) {
         response.on('error', () => res.destroy());
         response.pipe(res);
       });
+      const connectTimeout = setTimeout(() => upstream.destroy(), 12_000);
+      upstream.once('socket', socket => {
+        if (socket.connecting) socket.once('secureConnect', () => clearTimeout(connectTimeout));
+        else clearTimeout(connectTimeout);
+      });
+      upstream.once('response', () => clearTimeout(connectTimeout));
       pending.add(upstream);
-      upstream.on('close', () => pending.delete(upstream));
+      upstream.on('close', () => { clearTimeout(connectTimeout); pending.delete(upstream); });
       upstream.on('error', () => {
         if (res.destroyed) return;
         if (res.headersSent) res.destroy();
