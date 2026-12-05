@@ -49,13 +49,13 @@ repeat {
     let finderDifference = difference(finder, from: reference)
     if dockDifference < 12 && finderDifference < 12 {
         try save(dock, to: output)
-        print("Finder and the running application resolved the Anycord artwork (mean channel differences \\(finderDifference), \\(dockDifference) out of 255).")
+        print("Finder and the running application resolved the Anycord artwork (mean channel differences \(finderDifference), \(dockDifference) out of 255).")
         exit(0)
     }
     if Date() >= deadline {
         try save(dock, to: output)
         try save(finder, to: output?.deletingLastPathComponent().appendingPathComponent("Anycord-finder.png"))
-        print("Unexpected macOS artwork. Finder difference \\(finderDifference), running app difference \\(dockDifference).")
+        print("Unexpected macOS artwork. Finder difference \(finderDifference), running app difference \(dockDifference).")
         exit(1)
     }
     RunLoop.current.run(until: Date().addingTimeInterval(0.25))
