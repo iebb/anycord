@@ -41,8 +41,12 @@ try {
     return location.hostname === '127.0.0.1' && status.stage === 'signed-out' && status.configured === true;
   });
   if (!works) throw new Error('The embedded backend did not answer the sign-in screen.');
+  const session = await browser.newBrowserCDPSession();
+  const { processInfo } = await session.send('SystemInfo.getProcessInfo');
+  const main = processInfo.find(process => process.type.toLowerCase() === 'browser');
+  if (!main?.id) throw new Error('The running Anycord application has no browser process ID.');
   const iconOutput = process.env.RUNNER_TEMP ? [path.join(process.env.RUNNER_TEMP, 'Anycord-dock-' + process.arch + '.png')] : [];
-  execFileSync('swift', ['scripts/check-macos-icon.swift', path.resolve(app), ...iconOutput], { stdio: 'inherit' });
+  execFileSync('swift', ['scripts/check-macos-icon.swift', path.resolve(app), String(main.id), ...iconOutput], { stdio: 'inherit' });
   await page.getByRole('button', { name: 'Sign in', exact: true }).first().click();
   await page.getByRole('button', { name: 'Use my own API credentials' }).waitFor();
   if (await page.getByLabel('Telegram API ID', { exact: true }).count()) throw new Error('The packaged app asked for an API ID on first sign-in.');
