@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, Bell, BellOff, ChevronDown, Download, Ellipsis, Hash, Link2, Lock, Menu, MessageSquare, Pencil, Pin, Plus, Reply, Search, Send, Smile, Trash2, UsersRound, X } from 'lucide-react';
+import { ArrowDown, Bell, BellOff, ChevronDown, Download, Ellipsis, Hash, Link2, Lock, Menu, MessageSquare, Pencil, Phone, Pin, Plus, Reply, Search, Send, Smile, Trash2, UsersRound, X } from 'lucide-react';
 import { Avatar, ConfirmDialog, ErrorText, IconButton, Modal } from './ui.jsx';
 
 const emojis = ['👍', '❤️', '✨', '😂', '🔥', '🎉', '🙌', '🌿'];
@@ -142,7 +142,7 @@ function ChannelNotifications({ topic, submit, close }) {
   </Modal>;
 }
 
-export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, membersOpen, manage, onSessionError, onRead, onMuteChange, initialMessage, topics, selectTopic }) {
+export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, membersOpen, manage, openCall, activeCall, onSessionError, onRead, onMuteChange, initialMessage, topics, selectTopic }) {
   const [messages, setMessages] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -335,6 +335,7 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
       <strong className="channel-name">{topic.name}</strong>
       {topic.description && <span className="channel-description">{topic.description}</span>}
       <div className="channel-controls">
+        {openCall && <IconButton label={activeCall ? 'Open call' : 'Join voice and video'} onClick={openCall}><Phone size={18} /></IconButton>}
         {group.canManage && <IconButton label="Channel settings" onClick={manage}><ChevronDown size={18} /></IconButton>}
         <IconButton label="Channel notifications" aria-pressed={topic.mutedUntil > Date.now()} onClick={() => setDialog({ kind: 'notifications' })}>
           {topic.mutedUntil > Date.now() ? <BellOff size={18} /> : <Bell size={18} />}

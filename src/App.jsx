@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Aperture, ArrowUpRight, ChevronDown, CircleHelp, ClipboardList, Compass, Hash, LogIn, LogOut, Menu, Mountain, Plus, RefreshCw, Search, Settings, Shield, UserPlus } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Aperture, ArrowUpRight, ChevronDown, CircleHelp, ClipboardList, Compass, Hash, LogIn, LogOut, Menu, Mountain, Phone, Plus, RefreshCw, Search, Settings, Shield, UserPlus } from 'lucide-react';
 import { live, request } from './api.js';
 import { demo as sample, demoUser } from './demo.js';
 import { Channel } from './Channel.jsx';
@@ -7,6 +7,7 @@ import { AuditLog, BannedMembers, Members } from './Members.jsx';
 import { AuthDialog, Avatar, ConfirmDialog, ErrorText, IconButton, initials, Modal, tone } from './ui.jsx';
 
 const marks = { fieldwork: Compass, afterhours: Aperture, offgrid: Mountain };
+const VoiceCall = lazy(() => import('./VoiceCall.jsx'));
 
 function Switcher({ groups, topics, chooseServer, chooseTopic, close }) {
   const [query, setQuery] = useState('');
@@ -146,6 +147,9 @@ function Workspace({ api, user, isDemo, openAuth, signOut, onSessionError }) {
   const [accountMenu, setAccountMenu] = useState(false);
   const [expanded, setExpanded] = useState(true);
   const [mobileNav, setMobileNav] = useState(false);
+  const [callsAvailable, setCallsAvailable] = useState(false);
+  const [call, setCall] = useState(null);
+  const [callVisible, setCallVisible] = useState(false);
   const [membersOpen, setMembersOpen] = useState(() => !matchMedia('(max-width: 1050px)').matches);
   const tabs = useRef(new Map());
   const group = groups.find(item => item.id === groupId);
@@ -173,6 +177,21 @@ function Workspace({ api, user, isDemo, openAuth, signOut, onSessionError }) {
   }, [api, handleError]);
 
   useEffect(() => { void fetchGroups(); }, [fetchGroups]);
+
+  useEffect(() => {
+    if (!api.callStatus) return;
+    let active = true;
+    api.callStatus().then(
+      result => { if (active) setCallsAvailable(result.available); },
+      problem => { if (active && problem.status === 401) onSessionError(); },
+    );
+    return () => { active = false; };
+  }, [api, onSessionError]);
+
+  function openCall() {
+    if (!call) setCall({ groupId: group.id, topicId: topic.id, topicName: topic.name });
+    setCallVisible(true);
+  }
 
   useEffect(() => {
     const keydown = event => {
@@ -241,6 +260,7 @@ function Workspace({ api, user, isDemo, openAuth, signOut, onSessionError }) {
         <span className="top-context">{group?.name || 'Servers'}</span>
         <div className="top-actions">
           {isDemo && <span className="demo-indicator"><i /> Demo workspace</span>}
+          {call && <IconButton label="Open active call" className="active" onClick={() => setCallVisible(true)}><Phone size={17} /></IconButton>}
           <IconButton label="Quick Switcher" aria-keyshortcuts="Control+K Meta+K" onClick={() => setDialog('switcher')}><Search size={17} /></IconButton>
           <IconButton className="help-button" label="Help" onClick={() => setDialog('help')}><CircleHelp size={17} /></IconButton>
           {isDemo && <button className="connect" onClick={openAuth}><LogIn size={15} /><span>Sign in</span></button>}
@@ -306,6 +326,7 @@ function Workspace({ api, user, isDemo, openAuth, signOut, onSessionError }) {
         {group && topic ? <>
           <Channel key={`${group.id}/${topic.id}`} api={api} demo={isDemo} group={group} topic={topic} mobileNav={() => setMobileNav(true)}
             membersOpen={membersOpen} toggleMembers={() => setMembersOpen(!membersOpen)} manage={() => setDialog('manage')}
+            openCall={callsAvailable ? openCall : undefined} activeCall={Boolean(call)}
             onSessionError={onSessionError} onRead={markRead} onMuteChange={setTopicMute} topics={topics} selectTopic={chooseTopic}
             initialMessage={initial.current?.[1] === group.id && Number(initial.current?.[2]) === topic.id ? Number(initial.current[3]) : null} />
           {membersOpen && <button className="members-backdrop" onClick={() => setMembersOpen(false)} aria-label="Close member list" />}
@@ -322,6 +343,11 @@ function Workspace({ api, user, isDemo, openAuth, signOut, onSessionError }) {
         </main>}
       </div>
     </div>
+
+    {call && <Suspense fallback={callVisible && <Modal title="Starting call" close={() => setCall(null)}><p role="status">Loading voice and video…</p></Modal>}>
+      <VoiceCall api={api} call={call} visible={callVisible} hide={() => setCallVisible(false)}
+        leave={() => { setCall(null); setCallVisible(false); }} onSessionError={onSessionError} />
+    </Suspense>}
 
     {dialog === 'switcher' && <Switcher groups={groups} topics={topics} chooseTopic={chooseTopic}
       chooseServer={id => { choose(id); setMobileNav(false); }} close={() => setDialog('')} />}
@@ -346,6 +372,7 @@ function Workspace({ api, user, isDemo, openAuth, signOut, onSessionError }) {
     {dialog === 'leave' && group && <ConfirmDialog title="Leave server" text={`Leave ${group.name}?`} action="Leave server"
       close={() => setDialog('')} confirm={async () => {
         await api.leaveForum(group.id);
+        if (call?.groupId === group.id) { setCall(null); setCallVisible(false); }
         tabs.current.delete(group.id);
         await fetchGroups(true);
         setMobileNav(false);

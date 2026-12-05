@@ -22,6 +22,8 @@ export const live = {
   leaveForum: group => request(groupPath(group) + '/leave', 'POST'),
   forums: refresh => request(refresh ? '/forums?refresh=1' : '/forums'),
   topics: group => request(groupPath(group) + '/topics'),
+  callStatus: () => request('/calls'),
+  joinCall: (group, topic) => request(topicPath(group, topic) + '/call', 'POST'),
   members: (group, { offset = 0, q = '', banned = false } = {}) =>
     request(groupPath(group) + '/members?' + new URLSearchParams({ offset, q, banned: banned ? '1' : '0' })),
   moderate: (group, member, action, duration) =>

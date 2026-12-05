@@ -23,7 +23,9 @@ QR sign-in uses **Settings → Devices → Link Desktop Device** in an existing 
 
 ## Desktop
 
-Run `npm run desktop` to open the Electron app from source. By default the app starts an embedded web server on loopback. To use a shared server, set `ANYCORD_SERVER_URL` to its HTTPS origin before launching. The packaged app accepts this environment variable too. The embedded server accepts personal credentials through the sign-in form and can use application credentials from its environment as a default.
+Run `npm run desktop` to open the Electron app from source. By default the app runs its own loopback server and connects directly to Telegram from your computer. Enter your personal API credentials in the sign-in form or configure a default through the environment. To use a shared Anycord server, set `ANYCORD_SERVER_URL` to its HTTPS origin before launching. Use `--direct` on the packaged executable, or `npm run desktop -- --direct` from source, to select the embedded server even when a shared server is configured.
+
+Direct mode can join calls when its embedded server has credentials for the same LiveKit project as the other participants. Hosted mode uses the shared server's LiveKit configuration.
 
 Build for the current platform with `npm run desktop:package`. Pass a platform and architecture for a cross-build, for example `npm run desktop:package -- --platform=win32 --arch=x64`. The output is under `release/`. Sign builds on the target platform before distribution.
 
@@ -43,6 +45,28 @@ Android requires the Android SDK and JDK 21. For a debug APK, run `./gradlew ass
 
 The **iOS simulator** workflow builds and launches the app on a macOS runner. Its artifact contains the simulator app and a launch screenshot. Run it manually with an HTTPS server origin to build a client for that deployment, or leave the origin blank for the bundled demo. A physical iPhone build still requires Apple signing.
 
+## Voice and video
+
+Each Telegram topic can host an Anycord group call. Open the topic and use **Join voice and video**. The microphone and camera start off. You can close the call panel and keep the call open while reading another channel. Anycord checks Telegram membership when issuing a call token and uses a LiveKit WebRTC server for the media.
+
+Set these values in the Anycord server's environment or its ignored `.env` file.
+
+```dotenv
+LIVEKIT_URL=wss://calls.example.com
+LIVEKIT_API_KEY=
+LIVEKIT_API_SECRET=
+```
+
+Use the values from a LiveKit Cloud project or a self-hosted LiveKit server. For a single-node Linux deployment, set a strong key and secret, expose WebRTC TCP port 7881 and UDP port 7882, and proxy the signaling origin to `127.0.0.1:7880` with TLS and WebSocket support. Then run:
+
+```sh
+docker compose -f compose.media.yml up -d
+```
+
+For networks that block direct media, use LiveKit Cloud or configure TURN on your self-hosted media server. Browser microphone and camera access requires HTTPS or a loopback address. [LiveKit deployment guide](https://docs.livekit.io/transport/self-hosting/deployment/) · [LiveKit ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/)
+
+Discord uses WebRTC and server-side forwarding for group calls, and offers Krisp noise suppression. Anycord uses Opus with a 64 kbps mono target, discontinuous transmission, redundant audio packets where supported, and device echo cancellation, noise suppression, and automatic gain control. Camera video starts at up to 720p and adjusts to the connection and active tiles. WebRTC encrypts media between clients and LiveKit. [Discord voice architecture](https://discord.com/blog/how-discord-handles-two-and-half-million-concurrent-voice-users-using-webrtc) · [Discord Krisp FAQ](https://support.discord.com/hc/en-us/articles/360040843952-Krisp-FAQ)
+
 ## Discord workflow mapping
 
 | Workflow | Telegram model and coverage |
@@ -54,7 +78,7 @@ The **iOS simulator** workflow builds and launches the app on a macOS runner. It
 | Message search, member list, Quick Switcher | Channel-scoped Telegram search and searchable, paginated member lists. Ctrl+K or Command+K switches servers or channels in the current server. |
 | Channel categories and overrides | Telegram forum topics are flat. Category nesting and Discord's per-channel role overrides are outside the current client. |
 | Roles, moderation, and audit logs | Telegram owners and admins govern member timeouts, kicks, bans, and unbans. The Audit Log displays recent Telegram server activity. Custom Discord-style roles are outside the current client. |
-| Voice channels, video, screen sharing, and stages | Telegram group calls are group-scoped. In-app calls and streaming are outside the current client. |
+| Voice channels and video | Anycord calls are attached to Telegram topics. A separate LiveKit server forwards the media. Screen sharing and stages remain open. |
 | Nested threads and forum posts | A Telegram topic already uses a thread root. Anycord supports replies inside each channel. Nested Discord-style threads are outside the current client. |
 | DMs, ordinary group chats, announcement broadcasts | Deferred. Anycord lists Telegram forum groups. |
 | Friends, account switching, notifications, emojis and stickers | Member presence and common emoji reactions are available. Friends lists, multiple active accounts, push notifications, and custom server emoji and sticker management are outside the current client. |
@@ -67,6 +91,8 @@ The chat and membership data come from Telegram. Demo data are stored in the cli
 `npm test` checks topic isolation, moderation permissions, and QR and phone login session handling with a simulated Telegram client. `npm run build` checks the production frontend. The demo supports messaging, channel management, member moderation, and mobile navigation without a Telegram account.
 
 GitHub Actions runs tests and builds the frontend. To enable the live Telegram check on `main`, set the Actions repository secrets `APP_ID` and `TELEGRAM_API_HASH`. The workflow also accepts `TELEGRAM_API_ID` for the ID and `APP_HASH` for the hash. The check requests a QR token from Telegram and ends the sign-in attempt without scanning it. Run the same check locally with `npm run check:telegram`.
+
+The call smoke test uses two Chromium clients and a local development LiveKit server, with simulated Telegram accounts. See the CI workflow for the server command. Run the local check with `npm run check:calls` after building and starting the development media server.
 
 ### References
 

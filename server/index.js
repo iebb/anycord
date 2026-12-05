@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Api } from 'teleproto';
 import { Raw } from 'teleproto/events';
 import { installAuth } from './auth.js';
+import { callSettings, joinTopicCall } from './calls.js';
 import { fail, randomId } from './telegram.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -35,8 +36,9 @@ function enforceOrigin(env) {
   };
 }
 
-function installForums(router, requireUser) {
+function installForums(router, requireUser, calls) {
   router.use(requireUser);
+  router.get('/calls', (req, res) => res.json({ available: Boolean(calls) }));
   router.get('/events', (req, res) => {
     const client = req.telegram.client;
     const signal = req.telegram.controller.signal;
@@ -130,6 +132,10 @@ function installForums(router, requireUser) {
   const messages = topic + '/messages';
   const message = messages + '/:message';
   const checked = async (req) => req.telegram.forum.topic(req.group, req.topicId);
+
+  router.post(topic + '/call', async (req, res) => {
+    res.json(await joinTopicCall(calls, req.telegram, req.group, req.topicId));
+  });
 
   router.post(group + '/leave', async (req, res) => {
     if (!req.group.info.canLeave) throw fail(403, 'The owner must transfer ownership before leaving.');
@@ -301,23 +307,31 @@ function installForums(router, requireUser) {
   });
 }
 
-export async function startServer({ env = process.env, dev = false, port = Number(env.PORT || 3000), host = env.HOST || '127.0.0.1' } = {}) {
+export async function startServer({
+  env = process.env, dev = false, port = Number(env.PORT || 3000),
+  host = env.HOST || '127.0.0.1', makeTelegramClient,
+} = {}) {
   const app = express();
   const server = createServer(app);
+  const calls = callSettings(env);
   app.disable('x-powered-by');
   if (env.TRUST_PROXY) app.set('trust proxy', env.TRUST_PROXY);
   app.use((req, res, next) => {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' });
-    if (!dev) res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.set('Permissions-Policy', 'camera=(self), microphone=(self), display-capture=()');
+    if (!dev) {
+      const connections = ["'self'", ...(calls?.connectOrigins || [])].join(' ');
+      res.set('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src ${connections}; media-src 'self' blob:; worker-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
+    }
     next();
   });
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
   }, enforceOrigin(env), express.json({ limit: '48kb' }));
-  const auth = installAuth(app, env);
+  const auth = installAuth(app, env, makeTelegramClient);
   const router = express.Router();
-  installForums(router, auth.requireUser);
+  installForums(router, auth.requireUser, calls);
   app.use('/api', router);
   app.get('/healthz', (req, res) => res.json({ status: 'ok' }));
   app.use('/api', (req, res) => res.status(404).json({ error: 'This endpoint is unavailable.' }));

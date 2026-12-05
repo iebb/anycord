@@ -45,8 +45,17 @@ function openWindow() {
   window.webContents.on('will-redirect', (event, url) => {
     if (new URL(url).origin !== appOrigin) event.preventDefault();
   });
-  window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  window.webContents.session.setPermissionCheckHandler(() => false);
+  const contents = window.webContents;
+  const mediaAllowed = (candidate, permission, value, details) => {
+    if (candidate !== contents || permission !== 'media' || !details.isMainFrame) return false;
+    try { return new URL(value).origin === appOrigin; }
+    catch { return false; }
+  };
+  contents.session.setPermissionRequestHandler((candidate, permission, callback, details) => {
+    callback(mediaAllowed(candidate, permission, details.securityOrigin || details.requestingUrl, details));
+  });
+  contents.session.setPermissionCheckHandler((candidate, permission, origin, details) =>
+    mediaAllowed(candidate, permission, details.securityOrigin || origin, details));
   window.on('closed', () => { window = null; });
   return window.loadURL(appOrigin);
 }
@@ -62,7 +71,9 @@ else {
       try { loadEnvFile(path.join(root, '.env')); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
-    if (process.env.ANYCORD_SERVER_URL) appOrigin = hostedUrl(process.env.ANYCORD_SERVER_URL);
+    if (!app.commandLine.hasSwitch('direct') && process.env.ANYCORD_SERVER_URL) {
+      appOrigin = hostedUrl(process.env.ANYCORD_SERVER_URL);
+    }
     else {
       const { startServer } = await import(pathToFileURL(path.join(root, 'server', 'index.js')).href);
       // Local clients always bind to loopback. The OS selects an available port.

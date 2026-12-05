@@ -13,6 +13,11 @@ on:
         description: HTTPS origin of an Anycord server, or leave blank for the bundled demo
         required: false
         type: string
+  workflow_call:
+    inputs:
+      server_url:
+        required: false
+        type: string
 
 permissions:
   contents: read

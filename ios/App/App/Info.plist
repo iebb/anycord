@@ -24,6 +24,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Anycord uses your camera for video calls when you turn it on.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Anycord uses your microphone for calls when you turn it on.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

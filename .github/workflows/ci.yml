@@ -25,6 +25,23 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: npm test
       - run: npm run build
+      - name: Check audio and video between two clients
+        timeout-minutes: 5
+        run: |
+          npx playwright install --with-deps chromium
+          archive="$RUNNER_TEMP/livekit_1.13.11_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location 'https://github.com/livekit/livekit/releases/download/v1.13.11/livekit_1.13.11_linux_amd64.tar.gz' -o "$archive"
+          echo "1e9ee90ca301e1842b2887fc77cb122759756a9c8aeb4334ee91de3325ec43fb  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" livekit-server
+          "$RUNNER_TEMP/livekit-server" --dev --bind 127.0.0.1 --node-ip 127.0.0.1 --udp-port 17882 \
+            --config-body $'port: 17880\nrtc:\n  tcp_port: 17881\n  enable_loopback_candidate: true\nlogging:\n  level: warn' &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:17880/ > /dev/null; then break; fi
+            sleep 1
+          done
+          npm run check:calls
       - name: Check live Telegram QR creation
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         timeout-minutes: 2
