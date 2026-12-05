@@ -1,0 +1,116 @@
+name: macOS desktop
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/macos.yml', 'desktop/**', 'scripts/*macos*', 'scripts/package-desktop.mjs']
+  workflow_dispatch:
+    inputs:
+      inspect_tag:
+        description: Optionally diagnose signatures from an earlier release
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      source_ref:
+        required: true
+        type: string
+      release_build:
+        required: false
+        type: boolean
+    secrets:
+      MACOS_CERTIFICATE_P12: { required: false }
+      MACOS_CERTIFICATE_PASSWORD: { required: false }
+      APPLE_ID: { required: false }
+      APPLE_APP_SPECIFIC_PASSWORD: { required: false }
+      APPLE_TEAM_ID: { required: false }
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-15-intel, arch: x64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Inspect the earlier download
+        if: inputs.inspect_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.inspect_tag }}
+        run: |
+          gh release download "$TAG" -p "Anycord-darwin-$ARCH.zip" -D "$RUNNER_TEMP/previous"
+          ditto -x -k "$RUNNER_TEMP/previous/Anycord-darwin-$ARCH.zip" "$RUNNER_TEMP/previous"
+          app=$(find "$RUNNER_TEMP/previous" -name Anycord.app -prune | head -1)
+          test -n "$app"
+          if ! codesign --verify --deep --strict --verbose=2 "$app"; then
+            echo "::notice::The previously published app failed macOS signature verification."
+          fi
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Prepare release signing
+        if: inputs.release_build
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash scripts/macos-identity.sh
+      - name: Package and sign on the target architecture
+        run: |
+          test "$(node -p process.arch)" = "$ARCH"
+          npm run desktop:package -- --platform=darwin --arch="$ARCH"
+      - name: Notarize and staple the app
+        if: env.MACOS_SIGN_IDENTITY != ''
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          app="release/Anycord-darwin-$ARCH/Anycord.app"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --wait --output-format json > "$RUNNER_TEMP/notary-result.json"
+          jq -e '.status == "Accepted"' "$RUNNER_TEMP/notary-result.json"
+          xcrun stapler staple "$app"
+      - name: Verify and launch the extracted download
+        run: |
+          archive="release/Anycord-darwin-$ARCH.zip"
+          ditto -c -k --sequesterRsrc --keepParent "release/Anycord-darwin-$ARCH/Anycord.app" "$archive"
+          ditto -x -k "$archive" "$RUNNER_TEMP/extracted"
+          app="$RUNNER_TEMP/extracted/Anycord.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
+            xcrun stapler validate "$app"
+            spctl --assess --type execute "$app"
+          fi
+          node scripts/check-macos.mjs "$app"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: inputs.release_build
+        with:
+          name: Anycord-darwin-${{ matrix.arch }}
+          path: release/Anycord-darwin-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove temporary signing identity
+        if: always() && inputs.release_build
+        run: |
+          keychain="$RUNNER_TEMP/anycord-signing.keychain-db"
+          if test -f "$keychain"; then security delete-keychain "$keychain"; fi

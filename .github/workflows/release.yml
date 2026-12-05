@@ -61,11 +61,11 @@ jobs:
       - run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - run: npm run desktop:package -- --platform=linux,darwin,win32 --arch=x64,arm64
+      - run: npm run desktop:package -- --platform=linux,win32 --arch=x64,arm64
       - name: Archive portable desktop clients
         working-directory: release
         run: |
-          for platform in linux darwin win32; do
+          for platform in linux win32; do
             for arch in x64 arm64; do
               client="Anycord-$platform-$arch"
               test -d "$client"
@@ -80,6 +80,13 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: gh release upload "$TAG" --clobber release/*.zip
 
+  macos:
+    uses: ./.github/workflows/macos.yml
+    with:
+      source_ref: ${{ format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+      release_build: true
+    secrets: inherit
+
   android:
     uses: ./.github/workflows/android.yml
     with:
@@ -92,12 +99,17 @@ jobs:
       source_ref: ${{ format('refs/tags/{0}', inputs.tag || github.ref_name) }}
 
   publish:
-    needs: [desktop, android, ios]
+    needs: [desktop, macos, android, ios]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
     steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          pattern: Anycord-darwin-*
+          merge-multiple: true
+          path: release-assets
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: Anycord-Android-demo
@@ -113,7 +125,7 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
-          gh release upload "$TAG" --clobber release-assets/Anycord-Android-demo.apk release-assets/Anycord-ios-simulator.zip
+          gh release upload "$TAG" --clobber release-assets/Anycord-darwin-*.zip release-assets/Anycord-Android-demo.apk release-assets/Anycord-ios-simulator.zip
           gh release view "$TAG" --json assets --jq '.assets[] | select(.size > 0) | .name' > "$RUNNER_TEMP/release-assets"
           for asset in Anycord-{darwin,linux,win32}-{arm64,x64}.zip Anycord-Android-demo.apk Anycord-ios-simulator.zip; do
             grep -Fxq "$asset" "$RUNNER_TEMP/release-assets"

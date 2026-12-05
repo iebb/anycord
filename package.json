@@ -13,7 +13,7 @@
     "build": "vite build",
     "start": "node --env-file-if-exists=.env server/index.js",
     "desktop": "npm run build && electron .",
-    "desktop:package": "npm run build && electron-packager . Anycord --out=release --overwrite --asar --extend-info=desktop/media-info.plist --ignore='^/(src|mobile|android|ios|release|test|\\.env.*|capacitor\\.config\\.ts|vite\\.config\\.js)(/|$)'",
+    "desktop:package": "npm run build && node scripts/package-desktop.mjs",
     "mobile:sync": "npm run build && cap sync",
     "test": "node --test",
     "check:telegram": "node --env-file-if-exists=.env scripts/check-telegram.mjs",
