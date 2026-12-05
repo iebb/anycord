@@ -31,7 +31,7 @@ def tap(text):
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
 
-adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk")
+adb("install", "-r", os.environ.get("ANYCORD_APK", "android/app/build/outputs/apk/debug/app-debug.apk"))
 adb("shell", "am", "start", "-n", "chat.anycord.client/.MainActivity")
 try:
     find_label("Direct to Telegram")
