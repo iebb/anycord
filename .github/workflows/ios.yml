@@ -108,8 +108,8 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/AnycordDerived" CODE_SIGNING_ALLOWED=NO archive
           app="$archive/Products/Applications/App.app"
           test "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$app/Info.plist")" = iPhoneOS
-          lipo -verify_arch arm64 "$app/App"
-          lipo -verify_arch arm64 "$app/Frameworks/NodeMobile.framework/NodeMobile"
+          lipo "$app/App" -verify_arch arm64
+          lipo "$app/Frameworks/NodeMobile.framework/NodeMobile" -verify_arch arm64
           ditto -c -k --keepParent "$archive" "$RUNNER_TEMP/Anycord-ios-device.xcarchive.zip"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
