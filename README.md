@@ -41,6 +41,8 @@ npx cap open ios
 
 Android requires the Android SDK and JDK 21. For a debug APK, run `./gradlew assembleDebug` from `android/`. For iOS, open and sign the app in Xcode on a Mac. The native apps load the selected server in a WebView. Use a reachable HTTPS deployment for live login and sync.
 
+The **iOS simulator** workflow builds and launches the app on a macOS runner. Its artifact contains the simulator app and a launch screenshot. Run it manually with an HTTPS server origin to build a client for that deployment, or leave the origin blank for the bundled demo. A physical iPhone build still requires Apple signing.
+
 ## Discord workflow mapping
 
 | Workflow | Telegram model and coverage |
