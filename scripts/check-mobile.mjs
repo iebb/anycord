@@ -44,10 +44,25 @@ try {
   await page.goto(entry);
   await page.getByText('Direct to Telegram', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Use QR code' }).click();
-  if (process.argv.includes('--live')) {
+  const state = () => page.evaluate(async () => {
+    const { configured, stage, error } = await (await fetch('/api/auth/status')).json();
+    return { configured, stage, error };
+  });
+  const { configured } = await state();
+  const live = process.argv.includes('--live');
+  if (live) assert.equal(configured, true, 'The live check needs Telegram app credentials in the bundle');
+  if (configured) {
+    const start = page.waitForResponse(response => response.url().endsWith('/api/auth/qr'));
     await page.getByRole('button', { name: 'Show QR code' }).click();
-    await page.getByRole('img', { name: 'Telegram sign-in QR code' }).waitFor({ timeout: 35_000 });
-    console.log('Telegram issued a QR login token to the bundled mobile runtime.');
+    assert.equal((await start).status(), 202, 'The device must start Telegram QR sign-in');
+    if (live) {
+      try { await page.getByRole('img', { name: 'Telegram sign-in QR code' }).waitFor({ timeout: 35_000 }); }
+      catch {
+        const { stage, error } = await state();
+        throw new Error('Mobile QR sign-in ended at ' + stage + ' (' + (error || 'no QR image') + ')');
+      }
+      console.log('Telegram issued a QR login token to the bundled mobile runtime.');
+    }
   }
   await page.getByRole('button', { name: 'Connection settings' }).click();
   await page.getByLabel('Connect using').selectOption('socks5');

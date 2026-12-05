@@ -123,7 +123,7 @@ export function installAuth(app, env, makeClient = createTelegramClient) {
     session.stage = 'error';
     session.problem = is(error, 'API_ID_INVALID') ? 'Telegram rejected these application credentials.' :
       is(error, 'FLOOD') ? 'Telegram is limiting login attempts. Try again later.' :
-        connectionError ? 'This Anycord server could not connect to Telegram.' :
+        connectionError ? 'Could not reach Telegram using this connection.' :
           'The Telegram sign-in attempt could not finish. Try again.';
     session.qr = null;
     session.credentials = null;

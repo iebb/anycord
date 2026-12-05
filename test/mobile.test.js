@@ -67,3 +67,35 @@ test('mobile boot tickets, hosted login cookies and reconnection are isolated pe
   await call('/auth/status');
   assert.equal(seen.at(-1).cookie, undefined);
 });
+
+test('mobile sign-in opens an MTProto connection through each selected proxy', { timeout: 15_000 }, async t => {
+  const { createServer: tcpServer } = await import('node:net');
+  const directory = await mkdtemp(path.join(tmpdir(), 'anycord-proxy-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const mobile = await startMobileServer({ directory, env: { TELEGRAM_API_ID: '1', TELEGRAM_API_HASH: 'a'.repeat(32) } });
+  t.after(() => mobile.close());
+  const bootstrap = await fetch(mobile.entryUrl(), { redirect: 'manual' });
+  const cookie = bootstrap.headers.get('set-cookie').split(';')[0];
+  const headers = { cookie, 'content-type': 'application/json' };
+  for (const mode of ['socks5', 'mtproxy']) {
+    const proxy = tcpServer();
+    proxy.listen(0, '127.0.0.1');
+    await once(proxy, 'listening');
+    let peer;
+    try {
+      const incoming = once(proxy, 'connection', { signal: AbortSignal.timeout(5000) }).then(async ([socket]) => {
+        peer = socket;
+        return (await once(socket, 'data', { signal: AbortSignal.timeout(5000) }))[0];
+      });
+      const options = { mode, host: '127.0.0.1', port: proxy.address().port, secret: 'ab'.repeat(16) };
+      assert.equal((await fetch(mobile.url + '/api/mobile/connection', { method: 'PUT', headers, body: JSON.stringify(options) })).status, 200);
+      assert.equal((await fetch(mobile.url + '/api/auth/qr', { method: 'POST', headers, body: '{}' })).status, 202);
+      const hello = await incoming;
+      if (mode === 'socks5') assert.equal(hello[0], 5);
+      else assert.ok(hello.length >= 64);
+    } finally {
+      peer?.destroy();
+      proxy.close();
+    }
+  }
+});
