@@ -378,6 +378,7 @@ export function App() {
   const [user, setUser] = useState(null);
   const [auth, setAuth] = useState(false);
   const [ready, setReady] = useState(false);
+  const [authAvailable, setAuthAvailable] = useState(false);
   const [configured, setConfigured] = useState(false);
   const [expired, setExpired] = useState(false);
 
@@ -385,6 +386,7 @@ export function App() {
     let active = true;
     request('/auth/status').then(result => {
       if (!active) return;
+      setAuthAvailable(true);
       setConfigured(result.configured);
       if (result.stage === 'signed-in') setUser(result.user);
     }).catch(() => {}).finally(() => { if (active) setReady(true); });
@@ -398,7 +400,7 @@ export function App() {
     {ready ? <Workspace key={user?.id || 'demo'} api={user ? live : sample} isDemo={!user} user={user || demoUser}
       openAuth={() => setAuth(true)} signOut={signOut} onSessionError={onSessionError} /> :
       <main className="boot"><img src="/icon-192.png" alt="" /><p>Opening Anycord…</p></main>}
-    {auth && <AuthDialog configured={configured} close={() => setAuth(false)} onSignedIn={onSignedIn} />}
+    {auth && <AuthDialog available={authAvailable} configured={configured} close={() => setAuth(false)} onSignedIn={onSignedIn} />}
     {expired && <Modal title="Session expired" close={() => setExpired(false)}>
       <p>Sign in to reopen your Telegram servers.</p><div className="dialog-actions"><button className="primary" onClick={() => {
         setExpired(false); setAuth(true);

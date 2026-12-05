@@ -11,6 +11,14 @@ const authError = (err) => err?.errorMessage || err?.message || '';
 const is = (err, text) => authError(err).includes(text);
 const sessionId = () => randomBytes(32).toString('hex');
 
+function parseCredentials(rawId, rawHash) {
+  if (!['number', 'string'].includes(typeof rawId) || typeof rawHash !== 'string') return null;
+  const id = String(rawId).trim();
+  const apiHash = rawHash.trim().toLowerCase();
+  if (!/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647 || !/^[a-f0-9]{32}$/i.test(apiHash)) return null;
+  return { apiId: Number(id), apiHash };
+}
+
 function safeDisconnect(client) {
   Promise.resolve(client.destroy()).catch(() => {});
 }
@@ -25,10 +33,8 @@ function createTelegramClient(apiId, apiHash) {
 }
 
 export function installAuth(app, env, makeClient = createTelegramClient) {
-  const apiId = Number(env.TELEGRAM_API_ID);
-  const apiHash = env.TELEGRAM_API_HASH;
-  const configured = Number.isInteger(apiId) && apiId > 0 && /^[a-f0-9]{32}$/i.test(apiHash || '');
-  const credentials = { apiId, apiHash };
+  const defaults = parseCredentials(env.TELEGRAM_API_ID || env.APP_ID, env.TELEGRAM_API_HASH || env.APP_HASH);
+  const configured = Boolean(defaults);
   const sessions = new Map();
   const attempts = new Map();
 
@@ -61,6 +67,7 @@ export function installAuth(app, env, makeClient = createTelegramClient) {
     session.qr = null;
     session.phone = null;
     session.phoneCodeHash = null;
+    session.credentials = null;
     session.problem = null;
     session.expires = Date.now() + sessionAge;
     session.forum = new TelegramForum(session.client);
@@ -73,7 +80,12 @@ export function installAuth(app, env, makeClient = createTelegramClient) {
   }
 
   function make(req, res) {
-    if (!configured) throw fail(503, 'Telegram sign-in is unavailable until the server has Telegram API credentials.');
+    const provided = req.body?.credentials;
+    const credentials = provided === undefined ? defaults : parseCredentials(provided?.apiId, provided?.apiHash);
+    if (!credentials) {
+      if (provided === undefined) throw fail(503, 'Enter your Telegram API ID and hash to sign in.');
+      throw fail(400, 'Enter a valid Telegram API ID and a 32-character hexadecimal API hash.');
+    }
     const old = lookup(req);
     const now = Date.now();
     if (old?.user && old.expires > now) throw fail(409, 'Sign out before signing in to another account.');
@@ -84,8 +96,8 @@ export function installAuth(app, env, makeClient = createTelegramClient) {
     attempts.set(ip, { ...next, count: next.count + 1 });
     if (old) remove(old);
     if (sessions.size >= 150) throw fail(503, 'The server has reached its session limit. Try again later.');
-    const client = makeClient(apiId, apiHash);
-    const session = { client, id: sessionId(), stage: 'connecting', controller: new AbortController(), expires: now + pendingAge };
+    const client = makeClient(credentials.apiId, credentials.apiHash);
+    const session = { client, credentials, id: sessionId(), stage: 'connecting', controller: new AbortController(), expires: now + pendingAge };
     sessions.set(session.id, session);
     res.cookie(cookieName, session.id, { ...cookieOptions(req), maxAge: sessionAge });
     return session;
@@ -106,11 +118,15 @@ export function installAuth(app, env, makeClient = createTelegramClient) {
 
   function breakLogin(session, error) {
     if (session.controller.signal.aborted) return;
+    const connectionError = is(error, 'CONNECT_TIMEOUT') ||
+      ['ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ETIMEDOUT', 'EAI_AGAIN'].includes(error.code);
     session.stage = 'error';
-    session.problem = is(error, 'API_ID_INVALID') ? 'Telegram rejected the configured application credentials.' :
+    session.problem = is(error, 'API_ID_INVALID') ? 'Telegram rejected these application credentials.' :
       is(error, 'FLOOD') ? 'Telegram is limiting login attempts. Try again later.' :
-        'The Telegram sign-in attempt could not finish. Try again.';
+        connectionError ? 'This Anycord server could not connect to Telegram.' :
+          'The Telegram sign-in attempt could not finish. Try again.';
     session.qr = null;
+    session.credentials = null;
     safeDisconnect(session.client);
   }
 
@@ -121,7 +137,7 @@ export function installAuth(app, env, makeClient = createTelegramClient) {
     res.status(202).json(status(session));
     void (async () => {
       await connect(session);
-      const user = await session.client.signInUserWithQrCode(credentials, {
+      const user = await session.client.signInUserWithQrCode(session.credentials, {
         abortSignal: session.controller.signal,
         qrCode: async ({ token, expires }) => {
           const image = await QRCode.toDataURL(`tg://login?token=${Buffer.from(token).toString('base64url')}`, { width: 252, margin: 2 });
@@ -156,7 +172,7 @@ export function installAuth(app, env, makeClient = createTelegramClient) {
     void (async () => {
       await connect(session);
       const result = await session.client.invoke(new Api.auth.SendCode({
-        ...credentials, phoneNumber: phone, settings: new Api.CodeSettings({}),
+        ...session.credentials, phoneNumber: phone, settings: new Api.CodeSettings({}),
       }));
       if (result instanceof Api.auth.SentCodeSuccess && result.authorization instanceof Api.auth.Authorization) {
         authorized(session, result.authorization.user);
@@ -166,6 +182,7 @@ export function installAuth(app, env, makeClient = createTelegramClient) {
       if (!result.phoneCodeHash || /Email|Firebase|Fragment|Word|Phrase/.test(delivery)) {
         session.stage = 'error';
         session.problem = 'This account requires a different login method. Use Telegram QR sign-in.';
+        session.credentials = null;
         safeDisconnect(session.client);
         return;
       }
@@ -217,7 +234,7 @@ export function installAuth(app, env, makeClient = createTelegramClient) {
     } else {
       let invalid = false;
       try {
-        const user = await session.client.signInWithPassword(credentials, {
+        const user = await session.client.signInWithPassword(session.credentials, {
           password: async () => password,
           onError: error => { invalid = is(error, 'PASSWORD_HASH_INVALID'); return true; },
         });

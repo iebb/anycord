@@ -190,6 +190,8 @@ p { line-height: 1.55; }
 .modal h2 { margin: 0; font: 700 22px var(--workspace-font); letter-spacing: -.4px; overflow-wrap: anywhere; }
 .modal p { color: #bdc7be; font-size: 13px; }
 .modal label { display: grid; gap: 7px; font-size: 12px; font-weight: 620; }
+.credentials-fields { display: grid; gap: 11px; margin-top: 12px; }
+.credentials-fields a { font-size: 12px; justify-self: start; }
 .modal input:not([type=checkbox]) { color: #eaf0e8; background: #1a201d; border: 1px solid #49544c; border-radius: 6px; padding: 9px; width: 100%; font-size: 16px; }
 .modal input[type=checkbox] { accent-color: var(--accent); }
 .modal label.checkbox { display: flex; flex-direction: row; align-items: center; margin-top: 13px; }

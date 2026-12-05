@@ -32,9 +32,12 @@ export function ErrorText({ children }) {
   return children ? <div className="error-text" role="alert"><CircleAlert size={15} />{children}</div> : null;
 }
 
-export function AuthDialog({ configured, close, onSignedIn }) {
+export function AuthDialog({ available, configured, close, onSignedIn }) {
   const [flow, setFlow] = useState({ stage: 'signed-out', configured });
   const [phoneMode, setPhoneMode] = useState(false);
+  const [custom, setCustom] = useState(!configured);
+  const [apiId, setApiId] = useState('');
+  const [apiHash, setApiHash] = useState('');
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -74,14 +77,17 @@ export function AuthDialog({ configured, close, onSignedIn }) {
     setBusy(true);
     setError('');
     const next = bodyStage ? flow.stage : phoneMode ? 'phone' : 'qr';
+    const body = next === 'qr' ? {} : { [next]: value };
+    if (!bodyStage && custom) body.credentials = { apiId, apiHash };
     try {
-      const result = await request(`/auth/${next}`, 'POST', next === 'qr' ? {} : { [next]: value });
+      const result = await request(`/auth/${next}`, 'POST', body);
       if (stopped.current) {
         void request('/auth', 'DELETE').catch(() => {});
         return;
       }
       pending.current = result.stage !== 'signed-out';
       setValue('');
+      setApiHash('');
       setFlow(result);
       if (result.stage === 'signed-in') onSignedIn(result.user);
     } catch (problem) {
@@ -93,8 +99,8 @@ export function AuthDialog({ configured, close, onSignedIn }) {
   }
 
   return <Modal title="Sign in with Telegram" close={exit}>
-    {!configured ? <>
-      <p>Telegram sign-in is unavailable on this server. You can use the demo to explore Anycord.</p>
+    {!available ? <>
+      <p>Connect to an Anycord server to sign in.</p>
       <div className="dialog-actions"><button className="primary" onClick={exit}>Back to demo</button></div>
     </> : <form onSubmit={submit}>
       {flow.stage === 'qr' && flow.qr && <div className="qr">
@@ -111,7 +117,19 @@ export function AuthDialog({ configured, close, onSignedIn }) {
       {!working && !bodyStage && (phoneMode ? <label>Phone number with country code
         <input autoFocus type="tel" value={value} onChange={event => setValue(event.target.value)} autoComplete="tel" placeholder="+1 555 010 1234" required />
       </label> : <p>Use your Telegram account to open your servers and channels.</p>)}
+      {!working && !bodyStage && custom && <div className="credentials-fields">
+        <label>Telegram API ID
+          <input value={apiId} onChange={event => setApiId(event.target.value)} inputMode="numeric" autoComplete="off" pattern="[1-9][0-9]{0,9}" maxLength={10} required />
+        </label>
+        <label>Telegram API hash
+          <input type="password" value={apiHash} onChange={event => setApiHash(event.target.value)} autoComplete="off" pattern="[a-fA-F0-9]{32}" maxLength={32} required />
+        </label>
+        <a href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">Get Telegram API credentials</a>
+      </div>}
       <ErrorText>{error || flow.error}</ErrorText>
+      {!working && !bodyStage && configured && <button type="button" className="text-button" onClick={() => {
+        setCustom(!custom); setApiHash(''); setError('');
+      }}>{custom ? 'Use server API credentials' : 'Use my own API credentials'}</button>}
       {!working && <div className="dialog-actions">
         {!bodyStage && <button type="button" className="secondary" onClick={() => { setPhoneMode(!phoneMode); setValue(''); setError(''); }}>{phoneMode ? 'Use QR code' : 'Use phone number'}</button>}
         <button className="primary" disabled={busy}>{bodyStage ? 'Continue' : phoneMode ? 'Send code' : 'Show QR code'}</button>

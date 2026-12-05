@@ -10,12 +10,13 @@ function tgError(errorMessage) {
   return Object.assign(new Error(errorMessage), { errorMessage });
 }
 
-async function authTest(client, run) {
+async function authTest(client, run, { env = { TELEGRAM_API_ID: '1', TELEGRAM_API_HASH: 'a'.repeat(32) }, onClient = () => {} } = {}) {
   const app = express();
   app.use(express.json());
-  const auth = installAuth(app, { TELEGRAM_API_ID: '1', TELEGRAM_API_HASH: 'a'.repeat(32) }, () => ({
-    connect: async () => true, destroy: async () => {}, ...client,
-  }));
+  const auth = installAuth(app, env, (apiId, apiHash) => {
+    onClient({ apiId, apiHash });
+    return { connect: async () => true, destroy: async () => {}, ...client };
+  });
   app.get('/private', auth.requireUser, (req, res) => res.json(req.telegram.user));
   app.use((error, req, res, next) => res.status(error.status || 500).json({ error: error.message }));
   const server = app.listen(0, '127.0.0.1');
@@ -77,6 +78,57 @@ test('scoped QR session requires password and protects the authorized identity',
     assert.equal((await request('/api/auth', { method: 'DELETE' })).status, 204);
     assert.equal((await request('/private')).status, 401);
   });
+});
+
+test('personal QR credentials work without a server default and stay out of status responses', async () => {
+  const personal = { apiId: 42, apiHash: 'b'.repeat(32) };
+  const created = [];
+  await authTest({
+    async signInUserWithQrCode(credentials, { qrCode }) {
+      assert.deepEqual(credentials, personal);
+      await qrCode({ token: Buffer.from('personal-token'), expires: 3600 });
+      return new Promise(() => {});
+    },
+  }, async (request, state) => {
+    const post = credentials => request('/api/auth/qr', { method: 'POST', body: { credentials } });
+    assert.equal((await request('/api/auth/status')).body.configured, false);
+    assert.equal((await post()).status, 503);
+    assert.equal((await post({ ...personal, apiId: 2147483648 })).status, 400);
+    assert.equal((await post({ ...personal, apiHash: 'invalid' })).status, 400);
+    assert.equal((await post({ ...personal, apiId: '42' })).status, 202);
+    const flow = await state('qr');
+    assert.equal(flow.configured, false);
+    assert.ok(!('credentials' in flow));
+    assert.ok(!JSON.stringify(flow).includes(personal.apiHash));
+    assert.deepEqual(created, [personal]);
+  }, { env: {}, onClient: credentials => created.push(credentials) });
+});
+
+test('personal phone credentials override the defaults through two-step verification', async () => {
+  const personal = { apiId: 35, apiHash: 'c'.repeat(32) };
+  await authTest({
+    async invoke(request) {
+      if (request instanceof Api.auth.SendCode) {
+        assert.equal(request.apiId, personal.apiId);
+        assert.equal(request.apiHash, personal.apiHash);
+        return { phoneCodeHash: 'custom-code', type: new Api.auth.SentCodeTypeApp({ length: 5 }) };
+      }
+      assert.ok(request instanceof Api.auth.SignIn);
+      throw tgError('SESSION_PASSWORD_NEEDED');
+    },
+    async signInWithPassword(credentials, { password }) {
+      assert.deepEqual(credentials, personal);
+      assert.equal(await password(), 'example-passphrase');
+      return new Api.User({ id: 8, firstName: 'Robin' });
+    },
+  }, async (request, state) => {
+    const post = (path, body) => request('/api/auth/' + path, { method: 'POST', body });
+    assert.equal((await request('/api/auth/status')).body.configured, true);
+    assert.equal((await post('phone', { phone: '+15550101234', credentials: personal })).status, 202);
+    await state('code');
+    assert.equal((await post('code', { code: '12345' })).body.stage, 'password');
+    assert.equal((await post('password', { password: 'example-passphrase' })).body.user.name, 'Robin');
+  }, { onClient: credentials => assert.deepEqual(credentials, personal) });
 });
 
 test('phone login submits the session’s normalized number and code hash', async () => {

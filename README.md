@@ -13,15 +13,17 @@ npm run build
 npm start
 ```
 
-Open `http://127.0.0.1:3000` on the machine running the server. The demo works without Telegram credentials. To enable sign-in, set `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in `.env` using your own application credentials from [Telegram’s developer portal](https://my.telegram.org/apps). The server needs outbound MTProto access to Telegram data centers on TCP port 443. App credentials belong on the server.
+Open `http://127.0.0.1:3000` on the machine running the server. To set a default for sign-in, configure `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in the server environment or its ignored `.env` file. The server also accepts `APP_ID` and `APP_HASH`. It needs outbound MTProto access to Telegram data centers on TCP port 443.
 
 For multiple users, run this server behind an HTTPS reverse proxy, set `APP_ORIGIN` to its public HTTPS origin, and set `TRUST_PROXY` to the address or subnet of the trusted proxy. Preserve the public host and forwarded protocol. Disable buffering for `/api/events` and allow a read timeout longer than the 25-second heartbeat. The backend holds Telegram user sessions in memory and uses opaque, HttpOnly cookies. Users sign in again after a server restart or a 12-hour session expiry. Use one server instance or route a user's requests to the instance that holds their session. Host Anycord on infrastructure that users trust with access to their Telegram account.
 
-Use **Sign in** and choose QR or phone. QR sign-in uses **Settings → Devices → Link Desktop Device** in an existing Telegram app. Anycord prompts for the Telegram two-step password when the account requires it. Telegram may require login methods unavailable to third-party phone flows. Use QR in that case.
+Use **Sign in** and choose QR or phone. To supply application credentials for your own sign-in, select **Use my own API credentials** and enter your API ID and hash. If the server has no default, the form shows those fields automatically. Personal application credentials are sent to the server for that sign-in and take precedence over its default. Get a pair from [Telegram’s developer portal](https://my.telegram.org/apps).
+
+QR sign-in uses **Settings → Devices → Link Desktop Device** in an existing Telegram app. Anycord prompts for the Telegram two-step password when the account requires it. Telegram may require login methods unavailable to third-party phone flows. Use QR in that case.
 
 ## Desktop
 
-Run `npm run desktop` to open the Electron app from source. By default the app starts an embedded web server on loopback. To use a shared server, set `ANYCORD_SERVER_URL` to its HTTPS origin before launching. The packaged app accepts this environment variable too. If you run the desktop app with an embedded server, supply your own Telegram API credentials as environment variables, or use the demo.
+Run `npm run desktop` to open the Electron app from source. By default the app starts an embedded web server on loopback. To use a shared server, set `ANYCORD_SERVER_URL` to its HTTPS origin before launching. The packaged app accepts this environment variable too. The embedded server accepts personal credentials through the sign-in form and can use application credentials from its environment as a default.
 
 Build for the current platform with `npm run desktop:package`. Pass a platform and architecture for a cross-build, for example `npm run desktop:package -- --platform=win32 --arch=x64`. The output is under `release/`. Sign builds on the target platform before distribution.
 
@@ -61,6 +63,8 @@ The chat and membership data come from Telegram. Demo data are stored in the cli
 ## Checks
 
 `npm test` checks topic isolation, moderation permissions, and QR and phone login session handling with a simulated Telegram client. `npm run build` checks the production frontend. The demo supports messaging, channel management, member moderation, and mobile navigation without a Telegram account.
+
+GitHub Actions runs tests and builds the frontend. To enable the live Telegram check on `main`, add `TELEGRAM_API_HASH` as an Actions repository secret. The workflow uses API ID `REDACTED_TELEGRAM_APP_ID` unless the `TELEGRAM_API_ID` Actions variable supplies a different ID. The check requests a QR token from Telegram and ends the sign-in attempt without scanning it. Run the same check locally with `npm run check:telegram`.
 
 ### References
 
