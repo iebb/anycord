@@ -78,6 +78,13 @@ jobs:
         run: bash scripts/app-store.sh check
       - name: Capture and validate iPhone and iPad store screenshots
         run: bash scripts/app-store-screenshots.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: failure()
+        with:
+          name: store-simulator-diagnostic
+          path: ${{ runner.temp }}/store/screen.png
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Save store listing materials
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
