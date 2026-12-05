@@ -13,13 +13,12 @@ if [[ "$1" == check ]]; then
   for key in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do
     if [[ -z "${!key:-}" ]]; then missing+=("KITTA_$key"); fi
   done
-  if [[ -z "${KITTA_APPLE_TEAM_ID:-}" ]]; then missing+=(KITTA_APPLE_TEAM_ID); fi
   if (( ${#missing[@]} )); then
+    if [[ -z "${KITTA_APPLE_TEAM_ID:-}" ]]; then missing+=(KITTA_APPLE_TEAM_ID); fi
     printf 'Anycord %s (%s) is awaiting Kitta configuration: %s\n' "$version" "$build" "${missing[*]}" | tee -a "$GITHUB_STEP_SUMMARY"
     [[ "$OPERATION" == check ]]
     exit
   fi
-  [[ "$KITTA_APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]
   asc apps list --bundle-id "$bundle" > "$work/apps.json"
   app=$(jq -er --arg bundle "$bundle" '[.data[] | select(.attributes.bundleId == $bundle)] | if length == 1 then first.id elif length == 0 then "" else error("Ambiguous app record") end' "$work/apps.json")
   if [[ -z "$app" ]]; then
@@ -36,6 +35,9 @@ if [[ "$1" == check ]]; then
   [[ "$app" =~ ^[0-9]+$ ]]
   echo "STORE_APP_ID=$app" >> "$GITHUB_ENV"
   echo "Kitta's key can access [Anycord in App Store Connect](https://appstoreconnect.apple.com/apps/$app/distribution). Release $version ($build)." | tee -a "$GITHUB_STEP_SUMMARY"
+  if [[ -z "${KITTA_APPLE_TEAM_ID:-}" ]]; then
+    echo 'Signing a new build requires KITTA_APPLE_TEAM_ID.' | tee -a "$GITHUB_STEP_SUMMARY"
+  fi
   exit 0
 fi
 
@@ -44,6 +46,10 @@ fi
 target=(--app "$STORE_APP_ID" --version "$version" --platform IOS)
 asc builds list "${target[@]}" --build-number "$build" --processing-state all > "$work/builds.json"
 if jq -e '.data | length == 0' "$work/builds.json" > /dev/null; then
+  if ! [[ "${KITTA_APPLE_TEAM_ID:-}" =~ ^[A-Z0-9]{10}$ ]]; then
+    echo 'Set the 10-character KITTA_APPLE_TEAM_ID to sign this new build.' >&2
+    exit 1
+  fi
   umask 077
   keyfile=$(mktemp "$RUNNER_TEMP/anycord-key.XXXXXXXX")
   trap 'rm -f "$keyfile"' EXIT
@@ -99,7 +105,8 @@ for field in description keywords; do
 done
 if (( ${#fields[@]} )); then asc localizations update --id "$locale" "${fields[@]}" > /dev/null; fi
 for slot in IPHONE_69 IPAD_PRO_3GEN_129; do
-  set_id=$(jq -r --arg slot "APP_$slot" '.included[]? | select(.type == "appScreenshotSets" and .attributes.screenshotDisplayType == $slot) | .id' "$work/locale.json")
+  api_slot=$(jq -er '.apiDisplayType // .displayType' "$work/$slot.json")
+  set_id=$(jq -r --arg slot "$api_slot" '.included[]? | select(.type == "appScreenshotSets" and .attributes.screenshotDisplayType == $slot) | .id' "$work/locale.json")
   if [[ -n "$set_id" ]]; then
     asc screenshots list --set-id "$set_id" --fields fileName,assetDeliveryState --paginate > "$work/slot.json"
     if jq -e 'any(.data[]?; .attributes.assetDeliveryState.state == "COMPLETE")' "$work/slot.json" > /dev/null; then continue; fi

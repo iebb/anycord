@@ -44,7 +44,7 @@ capture() (
     observe channels
     sips -s format jpeg -s formatOptions best "$work/screen.png" --out "$dir/02-channels.jpg" > /dev/null
   fi
-  asc screenshots validate --path "$dir" --device-type "$slot"
+  asc screenshots validate --path "$dir" --device-type "$slot" | tee "$work/$slot.json"
 )
 
 capture 'iPhone (17|16) Pro Max' IPHONE_69 3
