@@ -10,6 +10,9 @@ permissions:
   contents: read
 
 jobs:
+  android:
+    uses: ./.github/workflows/android.yml
+
   build:
     runs-on: ubuntu-latest
     steps:

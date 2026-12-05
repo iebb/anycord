@@ -81,44 +81,10 @@ jobs:
         run: gh release upload "$TAG" --clobber release/*.zip
 
   android:
-    needs: draft
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          ref: ${{ format('refs/tags/{0}', inputs.tag || github.ref_name) }}
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '24'
-          cache: npm
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
-        with:
-          packages: 'platform-tools platforms;android-36 build-tools;35.0.0 build-tools;36.0.0'
-      - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - name: Build Android demo APK
-        run: |
-          npm run build
-          npx cap sync android
-          (cd android && ./gradlew assembleDebug --no-daemon)
-          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify android/app/build/outputs/apk/debug/app-debug.apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/Anycord-Android-demo.apk"
-      - name: Attach the Android APK to the draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: gh release upload "$TAG" --clobber "$RUNNER_TEMP/Anycord-Android-demo.apk"
+    uses: ./.github/workflows/android.yml
+    with:
+      source_ref: ${{ format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+      upload_apk: true
 
   ios:
     uses: ./.github/workflows/ios.yml
@@ -134,6 +100,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
+          name: Anycord-Android-demo
+          path: release-assets
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
           name: Anycord-iOS-simulator
           path: release-assets
       - name: Publish the release
@@ -143,6 +113,9 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
-          gh release upload "$TAG" --clobber release-assets/Anycord-ios-simulator.zip
-          test "$(gh release view "$TAG" --json assets --jq '[.assets[] | select(.size > 0)] | length')" -eq 8
+          gh release upload "$TAG" --clobber release-assets/Anycord-Android-demo.apk release-assets/Anycord-ios-simulator.zip
+          gh release view "$TAG" --json assets --jq '.assets[] | select(.size > 0) | .name' > "$RUNNER_TEMP/release-assets"
+          for asset in Anycord-{darwin,linux,win32}-{arm64,x64}.zip Anycord-Android-demo.apk Anycord-ios-simulator.zip; do
+            grep -Fxq "$asset" "$RUNNER_TEMP/release-assets"
+          done
           gh release edit "$TAG" --draft=false
