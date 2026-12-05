@@ -118,6 +118,13 @@ jobs:
           path: release/Anycord-darwin-${{ matrix.arch }}.zip
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: inputs.release_build
+        with:
+          name: macos-dock-${{ matrix.arch }}
+          path: ${{ runner.temp }}/Anycord-dock-${{ matrix.arch }}.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Remove temporary signing identity
         if: always() && inputs.release_build
         run: |

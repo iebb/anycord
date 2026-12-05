@@ -14,8 +14,23 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   const button = name => page.getByRole('button', { name, exact: true });
   const messageBox = name => page.getByRole('textbox', { name: 'Message #' + name });
-  await page.goto(url);
+  let releasePreview;
+  const delayedPreview = new Promise(resolve => { releasePreview = resolve; });
+  await page.route('**/demo-art/fluent-emoji.webp', async route => { await delayedPreview; await route.continue(); });
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
   await messageBox('general').waitFor();
+  await page.locator('.link-embed img').waitFor({ state: 'attached' });
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() => {
+    const pane = document.querySelector('.messages');
+    return pane.scrollTop > 0 && pane.scrollHeight - pane.scrollTop - pane.clientHeight < 2;
+  });
+  releasePreview();
+  await page.locator('.link-embed img').evaluate(img => img.decode());
+  await page.waitForFunction(() => {
+    const pane = document.querySelector('.messages');
+    return pane.scrollHeight - pane.scrollTop - pane.clientHeight < 2;
+  });
   const box = selector => page.locator(selector).boundingBox();
   const title = await box('.topbar'), header = await box('.channel-header'), members = await box('.members');
   assert.equal(title.height, 32);

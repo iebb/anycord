@@ -201,6 +201,7 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
   const recentStart = useRef(null);
   const pinnedTop = useRef(null);
   const shouldScroll = useRef(true);
+  const lastScrollTop = useRef(0);
   const loadedOlder = useRef(false);
   const isAlive = useRef(true);
   const sequence = useRef(0);
@@ -279,11 +280,17 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
       pane.scrollTop = pane.scrollHeight - pinnedTop.current;
       pinnedTop.current = null;
     } else if (shouldScroll.current) pane.scrollTop = pane.scrollHeight;
+    lastScrollTop.current = pane.scrollTop;
   }, [messages]);
 
   useLayoutEffect(() => {
     const pane = scroller.current;
-    const observer = new ResizeObserver(() => { if (shouldScroll.current) pane.scrollTop = pane.scrollHeight; });
+    const observer = new ResizeObserver(() => {
+      if (shouldScroll.current) {
+        pane.scrollTop = pane.scrollHeight;
+        lastScrollTop.current = pane.scrollTop;
+      }
+    });
     observer.observe(pane.firstElementChild);
     return () => observer.disconnect();
   }, []);
@@ -318,7 +325,7 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
       }
       requestAnimationFrame(() => {
         const row = document.getElementById(`message-${id}`);
-        if (row) { row.scrollIntoView({ block: 'center' }); setHighlight(id); }
+        if (row) { shouldScroll.current = false; row.scrollIntoView({ block: 'center' }); setHighlight(id); }
         else notify('This message is outside the loaded history.');
       });
     } catch (problem) { showError(problem); }
@@ -399,7 +406,10 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
       <div className="messages" ref={scroller} onScroll={() => {
         const el = scroller.current;
         const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-        shouldScroll.current = bottom;
+        // Media can grow the list between a programmatic scroll and its scroll event.
+        if (bottom) shouldScroll.current = true;
+        else if (el.scrollTop < lastScrollTop.current) shouldScroll.current = false;
+        lastScrollTop.current = el.scrollTop;
         setAtBottom(bottom);
       }}>
         <div className="message-list">

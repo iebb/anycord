@@ -1,9 +1,16 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 
 const [app] = process.argv.slice(2);
+const info = path.join(app, 'Contents', 'Info.plist');
+const icon = execFileSync('plutil', ['-extract', 'CFBundleIconFile', 'raw', info], { encoding: 'utf8' }).trim();
+if (icon !== 'Anycord.icns' || !readFileSync(path.join(app, 'Contents', 'Resources', icon)).equals(readFileSync('desktop/Anycord.icns'))) {
+  throw new Error('The extracted app does not declare the Anycord icon.');
+}
 const socket = createServer();
 await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
 const { port } = socket.address();
@@ -34,6 +41,8 @@ try {
     return location.hostname === '127.0.0.1' && status.stage === 'signed-out' && status.configured === true;
   });
   if (!works) throw new Error('The embedded backend did not answer the sign-in screen.');
+  const iconOutput = process.env.RUNNER_TEMP ? [path.join(process.env.RUNNER_TEMP, 'Anycord-dock-' + process.arch + '.png')] : [];
+  execFileSync('swift', ['scripts/check-macos-icon.swift', path.resolve(app), ...iconOutput], { stdio: 'inherit' });
   await page.getByRole('button', { name: 'Sign in', exact: true }).first().click();
   await page.getByRole('button', { name: 'Use my own API credentials' }).waitFor();
   if (await page.getByLabel('Telegram API ID', { exact: true }).count()) throw new Error('The packaged app asked for an API ID on first sign-in.');

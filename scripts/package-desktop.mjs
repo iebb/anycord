@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { packager } from '@electron/packager';
 import { extractFile } from '@electron/asar';
 import checksums from 'electron/checksums.json' with { type: 'json' };
-import { writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { telegramDefaults } from '../server/credentials.js';
 
@@ -19,8 +19,9 @@ await packager({
   icon: path.resolve('desktop', 'Anycord'),
   appBundleId: 'chat.anycord.client', overwrite: true, asar: true, extendInfo: 'desktop/media-info.plist',
   ignore: /^\/(src|mobile|android|ios|release|dist-mobile|test|\.env.*|capacitor\.config\.ts|vite\.config\.js)(\/|$)/,
-  afterCopy: [async ({ buildPath }) => {
+  afterCopy: [async ({ buildPath, platform }) => {
     await writeFile(path.join(buildPath, 'desktop', 'telegram-defaults.json'), JSON.stringify(defaults));
+    if (platform === 'darwin') await rm(path.join(buildPath, '..', 'electron.icns'), { force: true });
   }],
   afterAsar: [({ buildPath }) => {
     const packed = JSON.parse(extractFile(buildPath + '.asar', 'desktop/telegram-defaults.json'));

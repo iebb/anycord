@@ -72,6 +72,7 @@ else {
     window?.focus();
   });
   app.whenReady().then(async () => {
+    if (process.platform === 'darwin') app.dock.setIcon(path.join(root, 'dist', 'icon-512.png'));
     if (!app.isPackaged) {
       try { loadEnvFile(path.join(root, '.env')); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }

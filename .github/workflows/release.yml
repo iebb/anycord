@@ -36,6 +36,7 @@ jobs:
           Anycord maps Telegram forum topics to channels and supports independent voice and video calls through LiveKit.
 
           - The desktop window uses Discord’s dark theme, an integrated title bar with native window controls, and server and channel navigation history. Telegram photos and link previews appear in chat.
+          - macOS uses Anycord’s blurple icon in Finder and the Dock. Both native builds check the artwork macOS resolves for the extracted app while it runs.
           - Official native builds include Telegram application defaults. Sign in using your phone or a QR code, or select **Use my own API credentials**.
           - Calls use Opus, echo cancellation, noise suppression, and adaptive camera video. Join from the channel header and turn on the microphone or camera as needed.
           - Desktop clients can connect directly to Telegram through their embedded loopback server. Run with `--direct` to select it when a hosted server is configured.
