@@ -7,13 +7,22 @@ on:
       - .github/workflows/ios.yml
       - capacitor.config.ts
       - ios/**
+      - mobile/**
+      - scripts/build-mobile.mjs
+      - scripts/check-ios-screen.swift
+      - package-lock.json
   workflow_dispatch:
     inputs:
       server_url:
-        description: HTTPS origin of an Anycord server, or leave blank for the bundled demo
+        description: HTTPS origin of an Anycord server, or leave blank for direct Telegram
         required: false
         type: string
   workflow_call:
+    secrets:
+      TELEGRAM_API_ID: { required: false }
+      TELEGRAM_API_HASH: { required: false }
+      APP_ID: { required: false }
+      APP_HASH: { required: false }
     inputs:
       source_ref:
         required: false
@@ -45,9 +54,11 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - name: Sync web assets
         env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID || secrets.APP_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH || secrets.APP_HASH }}
           ANYCORD_SERVER_URL: ${{ inputs.server_url }}
         run: |
-          npm run build
+          npm run mobile:build
           npx cap sync ios
       - name: Build the iOS simulator app
         run: |
@@ -57,6 +68,8 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/AnycordDerived" \
             CODE_SIGN_IDENTITY=- build
       - name: Launch Anycord on an iPhone simulator
+        env:
+          ANYCORD_SERVER_URL: ${{ inputs.server_url }}
         run: |
           device=$(xcrun simctl list devices available -j | jq -r '
             .devices | to_entries |
@@ -75,7 +88,17 @@ jobs:
           launch=$(xcrun simctl launch "$device" chat.anycord.client)
           sleep 3
           kill -0 "${launch##*: }"
-          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/Anycord-ios-screenshot.png"
+          screen="$RUNNER_TEMP/Anycord-ios-screenshot.png"
+          xcrun simctl io "$device" screenshot "$screen"
+          if [[ -z "$ANYCORD_SERVER_URL" ]]; then
+            swiftc scripts/check-ios-screen.swift -o "$RUNNER_TEMP/check-screen"
+            for attempt in {1..15}; do
+              xcrun simctl io "$device" screenshot "$screen"
+              if "$RUNNER_TEMP/check-screen" "$screen"; then break; fi
+              if [[ "$attempt" == 15 ]]; then exit 1; fi
+              sleep 2
+            done
+          fi
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Anycord-ios-simulator.zip"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

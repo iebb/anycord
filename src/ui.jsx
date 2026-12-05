@@ -32,9 +32,9 @@ export function ErrorText({ children }) {
   return children ? <div className="error-text" role="alert"><CircleAlert size={15} />{children}</div> : null;
 }
 
-export function AuthDialog({ available, configured, close, onSignedIn }) {
+export function AuthDialog({ available, configured, close, onSignedIn, openConnection, connection }) {
   const [flow, setFlow] = useState({ stage: 'signed-out', configured });
-  const [phoneMode, setPhoneMode] = useState(false);
+  const [phoneMode, setPhoneMode] = useState(import.meta.env.MODE === 'mobile');
   const [custom, setCustom] = useState(!configured);
   const [apiId, setApiId] = useState('');
   const [apiHash, setApiHash] = useState('');
@@ -99,8 +99,9 @@ export function AuthDialog({ available, configured, close, onSignedIn }) {
   }
 
   return <Modal title="Sign in with Telegram" close={exit}>
+    {openConnection && <div className="connection-summary"><span>{connection}</span><button className="secondary" onClick={() => { exit(); openConnection(); }}>Connection settings</button></div>}
     {!available ? <>
-      <p>Connect to an Anycord server to sign in.</p>
+      <p>{openConnection ? 'The selected connection is unavailable. Check your connection settings.' : 'Connect to an Anycord server to sign in.'}</p>
       <div className="dialog-actions"><button className="primary" onClick={exit}>Back to demo</button></div>
     </> : <form onSubmit={submit}>
       {flow.stage === 'qr' && flow.qr && <div className="qr">

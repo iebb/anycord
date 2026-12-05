@@ -27,23 +27,24 @@ Run `npm run desktop` to open the Electron app from source. By default the app r
 
 Direct mode can join calls when its embedded server has credentials for the same LiveKit project as the other participants. Hosted mode uses the shared server's LiveKit configuration.
 
-Build for the current platform with `npm run desktop:package`. Pass a platform and architecture for a cross-build, for example `npm run desktop:package -- --platform=win32 --arch=x64`. The output is under `release/`. Sign builds on the target platform before distribution.
+Build for the current platform with `npm run desktop:package`. Build macOS targets on a Mac so the final app and its nested frameworks are signed together. Pass a platform and architecture for a cross-build, for example `npm run desktop:package -- --platform=win32 --arch=x64`. The output is under `release/`. The release workflow verifies the extracted ZIP and opens the app on both Intel and Apple silicon. For Developer ID signing and Apple notarization, set the repository secrets `MACOS_CERTIFICATE_P12` (base64), `MACOS_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`. Without these, the Mac workflow produces an ad-hoc signed build. After attempting to open it, approve it in **System Settings → Privacy & Security → Open Anyway** if prompted.
 
 ## Mobile
 
-On iOS or Android, open your live HTTPS server in the browser and install it from the browser menu or with **Add to Home Screen**. The installable web client uses the same features as desktop.
+The native Android and iOS apps connect directly to Telegram by default. Each app runs its own backend bound to the device loopback interface. On first launch, sign in with your phone number or Telegram QR. You can enter personal Telegram application credentials in the sign-in screen.
 
-The repo also includes Capacitor projects for native distribution. Build them against your chosen server origin. Omitting the environment variable builds a bundled demo.
+Open **Connection settings** on the sign-in screen or in **User settings**. Choose **Direct to Telegram**, **SOCKS5 proxy** (optional username and password), **MTProxy** (address, port, and secret), or **Anycord web server** (HTTPS origin). In proxy mode the device keeps the Telegram session and sends MTProto through the proxy. In hosted mode the selected Anycord server handles sign-in, messaging, and LiveKit calls. Connection settings are saved in the app’s private storage. Changing the connection starts a new sign-in session. Direct sessions live in the embedded backend’s memory.
 
 ```sh
-ANYCORD_SERVER_URL=https://chat.example.com npm run mobile:sync
+npm ci
+npm run mobile:sync
 npx cap open android
 npx cap open ios
 ```
 
-Android requires the Android SDK and JDK 21. For a debug APK, run `./gradlew assembleDebug` from `android/`. For iOS, open and sign the app in Xcode on a Mac. The native apps load the selected server in a WebView. Use a reachable HTTPS deployment for live login and sync.
+The native build accepts `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from the environment or ignored `.env` as its sign-in defaults. These defaults can be recovered from a distributed client. Set `ANYCORD_SERVER_URL` when building to preselect your own hosted server on first launch. Users can change it on the device.
 
-The **iOS simulator** workflow builds and launches the app on a macOS runner. Its artifact contains the simulator app and a launch screenshot. Run it manually with an HTTPS server origin to build a client for that deployment, or leave the origin blank for the bundled demo. A physical iPhone build still requires Apple signing.
+The release includes an Android debug APK and an iOS simulator app. Android builds use JDK 21, the Android SDK, NDK 27.0.12077973 and CMake 3.22.1. Run `./gradlew assembleDebug` in `android/` after syncing. For a physical iPhone, open the project in Xcode and sign with your Apple team. You can also install the web client from a hosted HTTPS server using your mobile browser.
 
 ## Voice and video
 

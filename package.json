@@ -1,6 +1,6 @@
 {
   "name": "anycord",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "desktop/main.cjs",
@@ -14,10 +14,12 @@
     "start": "node --env-file-if-exists=.env server/index.js",
     "desktop": "npm run build && electron .",
     "desktop:package": "npm run build && node scripts/package-desktop.mjs",
-    "mobile:sync": "npm run build && cap sync",
+    "mobile:sync": "npm run mobile:build && cap sync",
     "test": "node --test",
     "check:telegram": "node --env-file-if-exists=.env scripts/check-telegram.mjs",
-    "check:calls": "node scripts/check-calls.mjs"
+    "check:calls": "node scripts/check-calls.mjs",
+    "mobile:build": "node --env-file-if-exists=.env scripts/build-mobile.mjs",
+    "check:mobile": "node scripts/check-mobile.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
@@ -38,9 +40,11 @@
     "@capacitor/cli": "^8.6.3",
     "@capacitor/core": "^8.6.3",
     "@capacitor/ios": "^8.6.3",
+    "@capawesome/capacitor-nodejs": "0.3.1",
     "@electron/packager": "^19.1.1",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^40.10.6",
+    "esbuild": "0.28.2",
     "playwright": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"

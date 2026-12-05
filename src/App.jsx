@@ -1,3 +1,4 @@
+import { ConnectionSettings, connectionLabels } from './ConnectionSettings.jsx';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Aperture, ArrowUpRight, ChevronDown, CircleHelp, ClipboardList, Compass, Hash, LogIn, LogOut, Menu, Mountain, Phone, Plus, RefreshCw, Search, Settings, Shield, UserPlus } from 'lucide-react';
 import { live, request } from './api.js';
@@ -133,7 +134,7 @@ function AddServer({ api, isDemo, close, done }) {
   </Modal>;
 }
 
-function Workspace({ api, user, isDemo, openAuth, signOut, onSessionError }) {
+function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSessionError }) {
   const initial = useRef(isDemo ? /^#([a-z0-9-]+)\/(\d+)\/(\d+)$/.exec(location.hash) : null);
   const [groups, setGroups] = useState([]);
   const [groupId, setGroupId] = useState(initial.current?.[1] || '');
@@ -358,6 +359,7 @@ function Workspace({ api, user, isDemo, openAuth, signOut, onSessionError }) {
     </Modal>}
     {dialog === 'settings' && <Modal title="User settings" close={() => setDialog('')}>
       <div className="profile"><Avatar user={user} presence /><div><strong>{user.name}</strong><p>{isDemo ? 'Demo account' : user.username ? '@' + user.username : 'Telegram account'}</p></div></div>
+      {openConnection && <button className="secondary" onClick={() => { setDialog(''); openConnection(); }}>Connection settings</button>}
       <div className="dialog-actions"><button className="secondary" onClick={() => { setDialog(isDemo ? '' : 'logout'); if (isDemo) openAuth(); }}>
         {isDemo ? <LogIn size={16} /> : <LogOut size={16} />}{isDemo ? 'Sign in with Telegram' : 'Sign out'}
       </button></div>
@@ -401,6 +403,8 @@ function Workspace({ api, user, isDemo, openAuth, signOut, onSessionError }) {
   </>;
 }
 
+const onDevice = import.meta.env.MODE === 'mobile';
+
 export function App() {
   const [user, setUser] = useState(null);
   const [auth, setAuth] = useState(false);
@@ -408,26 +412,34 @@ export function App() {
   const [authAvailable, setAuthAvailable] = useState(false);
   const [configured, setConfigured] = useState(false);
   const [expired, setExpired] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [connection, setConnection] = useState(null);
 
   useEffect(() => {
     let active = true;
+    if (onDevice) {
+      request('/mobile/connection').then(value => { if (active) setConnection(value); }).catch(() => {});
+    }
     request('/auth/status').then(result => {
       if (!active) return;
       setAuthAvailable(true);
       setConfigured(result.configured);
       if (result.stage === 'signed-in') setUser(result.user);
-    }).catch(() => {}).finally(() => { if (active) setReady(true); });
+      else if (onDevice) setAuth(true);
+    }).catch(() => { if (active && onDevice) setAuth(true); }).finally(() => { if (active) setReady(true); });
     return () => { active = false; };
   }, []);
 
   const onSignedIn = useCallback(profile => { setUser(profile); setAuth(false); setExpired(false); }, []);
   const onSessionError = useCallback(() => { setUser(null); setExpired(true); }, []);
   async function signOut() { await request('/auth', 'DELETE'); setUser(null); }
+  const openConnection = onDevice ? () => { setAuth(false); setSettingsOpen(true); } : undefined;
   return <>
     {ready ? <Workspace key={user?.id || 'demo'} api={user ? live : sample} isDemo={!user} user={user || demoUser}
-      openAuth={() => setAuth(true)} signOut={signOut} onSessionError={onSessionError} /> :
+      openAuth={() => setAuth(true)} openConnection={openConnection} signOut={signOut} onSessionError={onSessionError} /> :
       <main className="boot"><img src="/icon-192.png" alt="" /><p>Opening Anycord…</p></main>}
-    {auth && <AuthDialog available={authAvailable} configured={configured} close={() => setAuth(false)} onSignedIn={onSignedIn} />}
+    {settingsOpen && <ConnectionSettings close={() => { setSettingsOpen(false); if (!user) setAuth(true); }} />}
+    {auth && <AuthDialog openConnection={openConnection} connection={connection?.url || connectionLabels[connection?.mode]} available={authAvailable} configured={configured} close={() => setAuth(false)} onSignedIn={onSignedIn} />}
     {expired && <Modal title="Session expired" close={() => setExpired(false)}>
       <p>Sign in to reopen your Telegram servers.</p><div className="dialog-actions"><button className="primary" onClick={() => {
         setExpired(false); setAuth(true);

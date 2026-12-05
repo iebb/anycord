@@ -7,6 +7,6 @@ import { App } from './App.jsx';
 
 createRoot(document.getElementById('root')).render(<App />);
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator && !navigator.userAgent.includes('Electron')) {
+if (import.meta.env.PROD && import.meta.env.MODE !== 'mobile' && 'serviceWorker' in navigator && !navigator.userAgent.includes('Electron')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }

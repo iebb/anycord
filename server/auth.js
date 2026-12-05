@@ -23,10 +23,10 @@ function safeDisconnect(client) {
   Promise.resolve(client.destroy()).catch(() => {});
 }
 
-function createTelegramClient(apiId, apiHash) {
+export function createTelegramClient(apiId, apiHash, transport) {
   const client = new TelegramClient(new StringSession(''), apiId, apiHash, {
     connectionRetries: 1, requestRetries: 1, retryDelay: 500, timeout: 10,
-    floodSleepThreshold: 0, deviceModel: 'Anycord', appVersion: '0.1.0',
+    floodSleepThreshold: 0, deviceModel: 'Anycord', appVersion: '0.2.0', transport,
   });
   client.setLogLevel('none');
   return client;
@@ -270,9 +270,13 @@ export function installAuth(app, env, makeClient = createTelegramClient) {
       if (session) remove(session);
       res.clearCookie(cookieName, cookieOptions(req));
     },
+    reset() {
+      for (const session of sessions.values()) remove(session);
+      attempts.clear();
+    },
     close() {
       clearInterval(timer);
-      for (const session of sessions.values()) remove(session);
+      this.reset();
     },
   };
 }

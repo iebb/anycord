@@ -1,7 +1,12 @@
-name: Android APK
+name: Android
 
 on:
   workflow_call:
+    secrets:
+      TELEGRAM_API_ID: { required: false }
+      TELEGRAM_API_HASH: { required: false }
+      APP_ID: { required: false }
+      APP_HASH: { required: false }
     inputs:
       source_ref:
         required: false
@@ -16,7 +21,7 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -33,22 +38,40 @@ jobs:
           cache: gradle
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
-          packages: 'platform-tools platforms;android-36 build-tools;35.0.0 build-tools;36.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0 build-tools;36.0.0 ndk;27.0.12077973 cmake;3.22.1'
       - run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - name: Build and verify the Android demo APK
+      - name: Build and verify the Android APK
+        env:
+          TELEGRAM_API_ID: ${{ github.event_name != 'pull_request' && (secrets.TELEGRAM_API_ID || secrets.APP_ID) || '' }}
+          TELEGRAM_API_HASH: ${{ github.event_name != 'pull_request' && (secrets.TELEGRAM_API_HASH || secrets.APP_HASH) || '' }}
         run: |
-          npm run build
+          npm run mobile:build
           npx cap sync android
           (cd android && ./gradlew assembleDebug --no-daemon)
           apk=android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
-          cp "$apk" "$RUNNER_TEMP/Anycord-Android-demo.apk"
+          cp "$apk" "$RUNNER_TEMP/Anycord-Android.apk"
+      - name: Enable hardware virtualization
+        if: github.event_name != 'pull_request'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Launch the installed app on Android
+        if: github.event_name != 'pull_request'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash scripts/check-android.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: inputs.upload_apk
         with:
-          name: Anycord-Android-demo
-          path: ${{ runner.temp }}/Anycord-Android-demo.apk
+          name: Anycord-Android
+          path: ${{ runner.temp }}/Anycord-Android.apk
           if-no-files-found: error
           retention-days: 14

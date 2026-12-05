@@ -65,6 +65,7 @@ jobs:
       - run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          CAPACITOR_NODEJS_SKIP_DOWNLOAD: '1'
       - name: Prepare release signing
         if: inputs.release_build
         env:

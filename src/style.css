@@ -297,3 +297,6 @@ p { line-height: 1.55; }
 .call-actions { gap: 6px; }
 .call-actions .secondary, .call-actions .danger { display: inline-flex; align-items: center; gap: 5px; }
 .call-actions .call-muted { color: #f1b0a8; }
+
+.connection-summary { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.6rem; margin:.6rem 0 1rem; }
+.modal select { color:inherit; background:var(--bg, #202325); padding:.65rem; border:1px solid var(--border, #44494c); border-radius:6px; font:inherit; }

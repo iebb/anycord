@@ -5,3 +5,4 @@ release/
 .env.*
 !.env.example
 *.log
+dist-mobile/
