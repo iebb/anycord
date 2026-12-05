@@ -8,9 +8,38 @@ permissions:
   contents: read
 
 jobs:
+  draft:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Prepare the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --json isDraft --jq .isDraft > "$RUNNER_TEMP/release-draft"; then
+            test "$(cat "$RUNNER_TEMP/release-draft")" = true
+            exit 0
+          fi
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          Anycord maps Telegram forum topics to channels and supports independent voice and video calls through LiveKit.
+
+          - Calls use Opus, echo cancellation, noise suppression, and adaptive camera video. Join from the channel header and turn on the microphone or camera as needed.
+          - Desktop clients can connect directly to Telegram through their embedded loopback server. Run with `--direct` to select it when a hosted server is configured.
+          - The six desktop archives are portable builds for Linux, macOS, and Windows. macOS bundles require signing for unrestricted distribution.
+          - The Android debug APK and iOS simulator app include the bundled demo. For live mobile access, use the installable HTTPS web app or build the native client against your server origin.
+          - Live calls require a configured LiveKit server. See the README for signaling, firewall, and TURN setup.
+          NOTES
+          gh release create "$TAG" --verify-tag --draft --title "Anycord $TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+
   desktop:
+    needs: draft
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -34,15 +63,19 @@ jobs:
               unzip -tq "$client.zip"
             done
           done
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: desktop-clients
-          path: release/*.zip
-          if-no-files-found: error
+      - name: Attach desktop clients to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" --clobber release/*.zip
 
   android:
+    needs: draft
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -67,11 +100,12 @@ jobs:
           (cd android && ./gradlew assembleDebug --no-daemon)
           "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify android/app/build/outputs/apk/debug/app-debug.apk
           cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/Anycord-Android-demo.apk"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: android-client
-          path: ${{ runner.temp }}/Anycord-Android-demo.apk
-          if-no-files-found: error
+      - name: Attach the Android APK to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" --clobber "$RUNNER_TEMP/Anycord-Android-demo.apk"
 
   ios:
     uses: ./.github/workflows/ios.yml
@@ -85,6 +119,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
+          name: Anycord-iOS-simulator
           path: release-assets
       - name: Publish the release
         env:
@@ -92,27 +127,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          shopt -s nullglob
-          assets=(release-assets/desktop-clients/*.zip release-assets/android-client/*.apk release-assets/Anycord-iOS-simulator/Anycord-ios-simulator.zip)
-          test "${#assets[@]}" -eq 8
-
-          if gh release view "$TAG" --json isDraft --jq .isDraft > "$RUNNER_TEMP/release-draft"; then
-            if [ "$(cat "$RUNNER_TEMP/release-draft")" = false ]; then
-              echo "Release $TAG is already published."
-              exit 0
-            fi
-          else
-            cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
-          Anycord maps Telegram forum topics to channels and supports independent voice and video calls through LiveKit.
-
-          - Calls use Opus, echo cancellation, noise suppression, and adaptive camera video. Join from the channel header and turn on the microphone or camera as needed.
-          - Desktop clients can connect directly to Telegram through their embedded loopback server. Run with `--direct` to select it when a hosted server is configured.
-          - The six desktop archives are portable builds for Linux, macOS, and Windows. macOS bundles require signing for unrestricted distribution.
-          - The Android debug APK and iOS simulator app include the bundled demo. For live mobile access, use the installable HTTPS web app or build the native client against your server origin.
-          - Live calls require a configured LiveKit server. See the README for signaling, firewall, and TURN setup.
-          NOTES
-            gh release create "$TAG" --verify-tag --draft --title "Anycord $TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
-          fi
-
-          gh release upload "$TAG" --clobber "${assets[@]}"
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          gh release upload "$TAG" --clobber release-assets/Anycord-ios-simulator.zip
+          test "$(gh release view "$TAG" --json assets --jq '[.assets[] | select(.size > 0)] | length')" -eq 8
           gh release edit "$TAG" --draft=false
