@@ -1,0 +1,95 @@
+name: Kitta App Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published Anycord release
+        type: string
+        default: v0.2.2
+        required: true
+      operation:
+        description: Check the release or send it to Apple for App Review
+        type: choice
+        options: [check, submit]
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kitta-ios-app-store
+  cancel-in-progress: false
+
+jobs:
+  app-store:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 75
+    environment: kitta
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DO_NOT_TRACK: '1'
+      TAG: ${{ inputs.tag }}
+      OPERATION: ${{ inputs.operation }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify the released iOS archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir -p "$RUNNER_TEMP/store"
+          cd "$RUNNER_TEMP/store"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets > release.json
+          jq -e '.isDraft == false' release.json > /dev/null
+          for name in Anycord-ios-device.xcarchive.zip Anycord-ios-simulator.zip; do
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name"
+            digest=$(jq -er --arg name "$name" '.assets[] | select(.name == $name) | .digest | capture("^sha256:(?<hash>[0-9a-f]{64})$").hash' release.json)
+            printf '%s  %s\n' "$digest" "$name" | shasum -a 256 -c -
+          done
+          ditto -x -k Anycord-ios-device.xcarchive.zip .
+          ditto -x -k Anycord-ios-simulator.zip simulator
+          info=Anycord.xcarchive/Products/Applications/App.app/Info.plist
+          test "$(plutil -extract CFBundleIdentifier raw "$info")" = chat.anycord.client
+          test "$(plutil -extract CFBundleShortVersionString raw "$info")" = "${TAG#v}"
+          test "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$info")" = iPhoneOS
+          for key in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion; do
+            test "$(plutil -extract "$key" raw "$info")" = "$(plutil -extract "$key" raw simulator/App.app/Info.plist)"
+          done
+      - name: Install the App Store and simulator tools
+        run: |
+          cd "$RUNNER_TEMP/store"
+          mkdir tools
+          curl -fsSL --retry 3 'https://github.com/rudrankriyam/App-Store-Connect-CLI/releases/download/7.13.1/asc_7.13.1_macOS_arm64' -o tools/asc
+          curl -fsSL --retry 3 'https://github.com/cameroncooke/AXe/releases/download/v2.2.0/AXe-macOS-homebrew-v2.2.0.tar.gz' -o axe.tar.gz
+          printf '%s\n' '4416e6fb9cfc2dfbf4c5528b259bb13e182bcd41feae43b4aa261217cab9bec3  tools/asc' '66a8696752fe14266a111a231510ac233ce113ba39585aecf945b1e93ee899c1  axe.tar.gz' | shasum -a 256 -c -
+          tar -xzf axe.tar.gz -C tools
+          chmod +x tools/asc
+          echo "$PWD/tools" >> "$GITHUB_PATH"
+      - name: Check Kitta credentials and app record
+        env:
+          ASC_KEY_ID: ${{ secrets.KITTA_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.KITTA_ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.KITTA_ASC_PRIVATE_KEY }}
+          KITTA_APPLE_TEAM_ID: ${{ secrets.KITTA_APPLE_TEAM_ID || vars.KITTA_APPLE_TEAM_ID }}
+        run: bash scripts/app-store.sh check
+      - name: Capture and validate iPhone and iPad store screenshots
+        run: bash scripts/app-store-screenshots.sh
+      - name: Save store listing materials
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Anycord-App-Store-${{ inputs.tag }}
+          path: ${{ runner.temp }}/store/listing
+          if-no-files-found: error
+          retention-days: 30
+      - name: Sign, upload, and submit to App Review
+        if: inputs.operation == 'submit'
+        env:
+          ASC_KEY_ID: ${{ secrets.KITTA_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.KITTA_ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.KITTA_ASC_PRIVATE_KEY }}
+          KITTA_APPLE_TEAM_ID: ${{ secrets.KITTA_APPLE_TEAM_ID || vars.KITTA_APPLE_TEAM_ID }}
+        run: bash scripts/app-store.sh submit

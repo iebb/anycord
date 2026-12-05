@@ -1,0 +1,4 @@
+{
+  "description": "Anycord brings your Telegram forum groups into one channel list. Open a group, choose a topic, and pick up the conversation where you left off.\n\nRead and search messages, reply to a post, share a photo or file, and react with emoji. Group admins can manage topics and members with their existing Telegram permissions.\n\nSign in with your Telegram account by phone or QR code. Anycord connects directly from your device by default. You can also use a SOCKS5 or MTProxy connection, or choose an Anycord server you trust.",
+  "keywords": "forum,topics,channels,groups,messaging,community,chat,proxy"
+}

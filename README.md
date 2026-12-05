@@ -46,6 +46,16 @@ The native build accepts `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from the envi
 
 The release includes an Android debug APK, an Apple silicon iOS simulator app, and a physical iPhone Xcode archive. Unzip the device archive and open it in Xcode Organizer to sign and distribute it with your Apple team. Android builds use JDK 21, the Android SDK, NDK 27.0.12077973 and CMake 3.22.1. Run `./gradlew assembleDebug` in `android/` after syncing. To build the iPhone client from source, open the project in Xcode and select your signing team. You can also install the web client from a hosted HTTPS server using your mobile browser.
 
+### App Store Connect
+
+The **Kitta App Store** GitHub Actions workflow distributes the physical iOS app from a published Anycord release. It verifies the release archive, exports an Apple Distribution–signed IPA for Kitta, and submits the matching build to App Review. The `check` operation validates the archives and captures store screenshots of the app running on iPhone and iPad simulators. Its summary reports which Apple credentials or app record are still needed.
+
+In the **kitta** GitHub environment, set `KITTA_ASC_KEY_ID`, `KITTA_ASC_ISSUER_ID`, and `KITTA_ASC_PRIVATE_KEY` (the multiline contents of the team's App Store Connect `.p8` key) as secrets. Set `KITTA_APPLE_TEAM_ID` to the 10-character Apple Developer team ID. The key needs access to Anycord, App Review submission, and cloud-managed distribution signing.
+
+For a new listing in Kitta's App Store Connect team, choose **Apps → New App**, platform **iOS**, name **Anycord**, primary language **English (U.S.)**, and bundle ID `chat.anycord.client`. A new listing can use the SKU `anycord-ios`. Set the publisher's support and privacy URLs, App Review contact, availability and pricing, and complete Apple's age rating, privacy, content rights, and encryption questions. Reviewers can close the sign-in dialog to explore the built-in demo. Live Telegram features require an existing Telegram account.
+
+Run the workflow on `main` with the release tag and `operation=submit`. It fills empty English listing fields, adds the store screenshots, waits for Apple to process the build, and submits it for review. The run summary records Apple's submission ID. New App Store versions use manual release after approval.
+
 ## Voice and video
 
 Each Telegram topic can host an Anycord group call. Open the topic and use **Join voice and video**. The microphone and camera start off. You can close the call panel and keep the call open while reading another channel. Anycord checks Telegram membership when issuing a call token and uses a LiveKit WebRTC server for the media.
