@@ -29,11 +29,11 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         timeout-minutes: 2
         env:
-          TELEGRAM_API_ID: ${{ vars.TELEGRAM_API_ID || 'REDACTED_TELEGRAM_APP_ID' }}
-          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEGRAM_API_ID: ${{ secrets.APP_ID || secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH || secrets.APP_HASH }}
         run: |
-          if [ -z "$TELEGRAM_API_HASH" ]; then
-            echo "::notice::Live Telegram check skipped. Set the TELEGRAM_API_HASH Actions secret."
+          if [ -z "$TELEGRAM_API_ID" ] || [ -z "$TELEGRAM_API_HASH" ]; then
+            echo "::notice::Live Telegram check skipped. Set the APP_ID and TELEGRAM_API_HASH Actions secrets."
           else
             npm run check:telegram
           fi

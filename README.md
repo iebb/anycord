@@ -66,7 +66,7 @@ The chat and membership data come from Telegram. Demo data are stored in the cli
 
 `npm test` checks topic isolation, moderation permissions, and QR and phone login session handling with a simulated Telegram client. `npm run build` checks the production frontend. The demo supports messaging, channel management, member moderation, and mobile navigation without a Telegram account.
 
-GitHub Actions runs tests and builds the frontend. To enable the live Telegram check on `main`, add `TELEGRAM_API_HASH` as an Actions repository secret. The workflow uses API ID `REDACTED_TELEGRAM_APP_ID` unless the `TELEGRAM_API_ID` Actions variable supplies a different ID. The check requests a QR token from Telegram and ends the sign-in attempt without scanning it. Run the same check locally with `npm run check:telegram`.
+GitHub Actions runs tests and builds the frontend. To enable the live Telegram check on `main`, set the Actions repository secrets `APP_ID` and `TELEGRAM_API_HASH`. The workflow also accepts `TELEGRAM_API_ID` for the ID and `APP_HASH` for the hash. The check requests a QR token from Telegram and ends the sign-in attempt without scanning it. Run the same check locally with `npm run check:telegram`.
 
 ### References
 
