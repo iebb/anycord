@@ -54,6 +54,7 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - name: Sync web assets
         env:
+          ANYCORD_REQUIRE_TELEGRAM_CREDENTIALS: '1'
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID || secrets.APP_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH || secrets.APP_HASH }}
           ANYCORD_SERVER_URL: ${{ inputs.server_url }}

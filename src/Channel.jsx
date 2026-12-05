@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, Bell, BellOff, ChevronDown, Download, Ellipsis, Hash, Link2, Lock, Menu, MessageSquare, Pencil, Phone, Pin, Plus, Reply, Search, Send, Smile, Trash2, UsersRound, X } from 'lucide-react';
+import { ArrowDown, Bell, BellOff, ChevronDown, Download, Ellipsis, Hash, Link2, Lock, Menu, MessageSquare, Pencil, Phone, Pin, Plus, Reply, Search, Send, Smile, Sticker, Trash2, UsersRound, X } from 'lucide-react';
 import { Avatar, ConfirmDialog, ErrorText, IconButton, Modal } from './ui.jsx';
 
 const emojis = ['👍', '❤️', '✨', '😂', '🔥', '🎉', '🙌', '🌿'];
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const timestamp = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' });
 const separate = (a, b) => !a || new Date(a).toDateString() !== new Date(b).toDateString();
 const sizes = size => size == null ? '' : size < 1024 * 1024 ? `${Math.ceil(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
@@ -22,25 +23,56 @@ function LinkText({ text, navigate }) {
 }
 
 function Attachment({ file, open }) {
+  if (file.video) return <video className="attachment-video" src={file.url} autoPlay muted loop playsInline controls aria-label={file.name} />;
+  if (file.thumbnail) return <img className="attachment-sticker" src={file.thumbnail} alt={file.name} loading="lazy" />;
   if (file.image && file.url) return <button className="attachment-image" onClick={open} aria-label={`View ${file.name}`}><img src={file.url} alt={file.name} /></button>;
   if (file.url) return <a className="attachment-file" href={file.url} download={file.name}><Download size={18} /><span>{file.name}<small>{sizes(file.size)}</small></span></a>;
   return <span className="attachment-file">{file.name}{file.local ? ' · available during this demo session' : ''}</span>;
 }
 
-function Message({ item, group, selected, action, jump, navigate }) {
+function MediaPicker({ api, kind, close, select, upload }) {
+  const [items, setItems] = useState(null);
+  const [error, setError] = useState('');
+  const gifs = kind === 'gifs';
+  useEffect(() => {
+    let active = true;
+    api.mediaLibrary(kind).then(result => { if (active) setItems(result); }, problem => { if (active) setError(problem.message); });
+    return () => { active = false; };
+  }, [api, kind]);
+  return <Modal title={gifs ? 'GIFs' : 'Stickers'} close={close}>
+    <h3>{gifs ? 'Saved GIFs' : 'Recent stickers'}</h3>
+    <ErrorText>{error}</ErrorText>
+    {!items && !error && <p role="status">Loading…</p>}
+    {items?.length === 0 && <p>{gifs ? 'You have no saved GIFs yet.' : 'You have no recent stickers yet.'}</p>}
+    {!!items?.length && <div className="media-grid">{items.map(item => <button key={item.id} title={item.name} aria-label={item.name} onClick={() => select(item)}>
+      {item.thumbnail ? <img src={item.thumbnail} loading="lazy" alt="" /> : item.name}
+    </button>)}</div>}
+    <div className="dialog-actions"><button className="secondary" onClick={() => upload(gifs ? 'image/gif' : 'image/webp,image/png')}>
+      {gifs ? 'Upload a GIF' : 'Upload an image'}
+    </button></div>
+  </Modal>;
+}
+
+function Message({ item, group, selected, grouped, action, jump, navigate }) {
   const [menu, setMenu] = useState('');
-  return <article aria-label={`Message from ${item.author.name}`} className={`message ${selected ? 'highlighted' : ''}`} id={`message-${item.id}`}>
-    <Avatar user={item.author} />
+  return <article aria-label={`Message from ${item.author.name}`} className={`message ${selected ? 'highlighted' : ''} ${grouped ? 'grouped' : ''}`} id={`message-${item.id}`}>
+    {grouped ? <time className="group-time" dateTime={new Date(item.date).toISOString()}>{time.format(item.date)}</time> : <Avatar user={item.author} />}
     <div className="message-body">
       {item.reply && <button className="reference" onClick={() => jump(item.reply.id)}><Reply size={13} />{item.reply.text || 'Reply to a message'}</button>}
-      <div className="message-meta">
+      {!grouped && <div className="message-meta">
         <strong>{item.author.name}</strong>
         {item.author.bot && <small className="bot">APP</small>}
-        <time dateTime={new Date(item.date).toISOString()}>{time.format(item.date)}</time>
+        <time dateTime={new Date(item.date).toISOString()} title={timestamp.format(item.date)}>{separate(item.date, Date.now()) ? timestamp.format(item.date) : time.format(item.date)}</time>
         {item.pinned && <Pin size={12} aria-label="Pinned" className="pin-marker" />}
-      </div>
+      </div>}
       {item.text && <div className="message-text"><LinkText text={item.text} navigate={navigate} />{item.edited && <small className="edited"> (edited)</small>}</div>}
       {item.attachment && <Attachment file={item.attachment} open={() => action('preview', item)} />}
+      {item.embed && <div className="link-embed">
+        {item.embed.site && <small>{item.embed.site}</small>}
+        <a href={item.embed.url} target="_blank" rel="noreferrer">{item.embed.title || item.embed.url}</a>
+        {item.embed.description && <p>{item.embed.description}</p>}
+        {item.embed.image && <img src={item.embed.image} alt="" loading="lazy" />}
+      </div>}
       {!!item.reactions?.length && <div className="reactions">
         {item.reactions.map((reaction, index) => <button key={reaction.emoji + index} className={reaction.chosen ? 'chosen' : ''}
           aria-label={`React ${reaction.emoji}, ${reaction.count}`} aria-pressed={Boolean(reaction.chosen)} disabled={reaction.custom}
@@ -65,12 +97,13 @@ function Message({ item, group, selected, action, jump, navigate }) {
   </article>;
 }
 
-function SearchDialog({ api, group, topic, kind, close, jump }) {
+function SearchDialog({ api, group, topic, topics, kind, close, jump }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const pinned = kind === 'pins';
+  const [channelOnly, setChannelOnly] = useState(false);
 
   useEffect(() => {
     if (!pinned) return;
@@ -85,21 +118,23 @@ function SearchDialog({ api, group, topic, kind, close, jump }) {
     if (!query.trim() || busy) return;
     setBusy(true);
     setError('');
-    try { setResults(await api.search(group.id, topic.id, query.trim(), false)); }
+    try { setResults(await (channelOnly ? api.search(group.id, topic.id, query.trim(), false) : api.searchServer(group.id, query.trim()))); }
     catch (problem) { setError(problem.message); }
     finally { setBusy(false); }
   }
 
-  return <Modal title={pinned ? 'Pinned messages' : `Search #${topic.name}`} close={close} wide>
-    {!pinned && <form className="search-form" onSubmit={submit}>
+  return <Modal title={pinned ? 'Pinned messages' : `Search ${group.name}`} close={close} wide>
+    {!pinned && <form onSubmit={submit}><div className="search-form">
       <input autoFocus aria-label="Search messages" placeholder="Search messages" value={query} maxLength={250} onChange={event => setQuery(event.target.value)} />
       <button className="primary" disabled={busy || !query.trim()}><Search size={16} /> Search</button>
-    </form>}
+    </div><label className="checkbox"><input type="checkbox" checked={channelOnly} onChange={event => { setChannelOnly(event.target.checked); setResults(null); }} /> Only in #{topic.name}</label></form>}
     <ErrorText>{error}</ErrorText>
     {pinned && !results && !error && <p>Loading pinned messages…</p>}
     {results?.length === 0 && <p>{pinned ? 'There are no pinned messages in this channel.' : 'No messages match your search.'}</p>}
-    {results && <div className="search-results">{results.map(item => <button key={item.id} onClick={() => { close(); jump(item.id); }}>
-      <Avatar small user={item.author} /><span><strong>{item.author.name}</strong><small>{item.text || item.attachment?.name || 'Message'}</small></span>
+    {results && <div className="search-results">{results.map(item => <button key={item.id} onClick={() => { close(); jump(item.id, item.topicId); }}>
+      <Avatar small user={item.author} /><span><strong>{item.author.name}</strong>
+        {!pinned && !channelOnly && <small>#{topics.find(channel => channel.id === item.topicId)?.name || topic.name}</small>}
+        <small>{item.text || item.attachment?.name || 'Message'}</small></span>
     </button>)}</div>}
   </Modal>;
 }
@@ -142,7 +177,7 @@ function ChannelNotifications({ topic, submit, close }) {
   </Modal>;
 }
 
-export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, membersOpen, manage, openCall, activeCall, onSessionError, onRead, onMuteChange, initialMessage, topics, selectTopic }) {
+export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, membersOpen, memberPanel, manage, openCall, activeCall, onSessionError, onRead, onMuteChange, initialMessage, topics, selectTopic }) {
   const [messages, setMessages] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -170,6 +205,8 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
   const isAlive = useRef(true);
   const sequence = useRef(0);
   const readId = useRef(0);
+  const initialUnread = useRef(topic.unread || 0);
+  const [unreadStart, setUnreadStart] = useState(null);
   const sendNonce = useRef(null);
   const noticeTimer = useRef(null);
   const canWrite = group.canWrite && !topic.closed;
@@ -192,6 +229,10 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
     try {
       const result = await api.history(group.id, topic.id);
       if (!isAlive.current || current !== sequence.current) return;
+      if (initialUnread.current && result.messages.length) {
+        setUnreadStart(result.messages.at(-Math.min(initialUnread.current, result.messages.length)).id);
+        initialUnread.current = 0;
+      }
       const first = result.messages[0]?.id;
       const limit = first || recentStart.current;
       const retained = loadedOlder.current && limit ? latest.current.filter(item => item.id < limit) : [];
@@ -239,6 +280,13 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
       pinnedTop.current = null;
     } else if (shouldScroll.current) pane.scrollTop = pane.scrollHeight;
   }, [messages]);
+
+  useLayoutEffect(() => {
+    const pane = scroller.current;
+    const observer = new ResizeObserver(() => { if (shouldScroll.current) pane.scrollTop = pane.scrollHeight; });
+    observer.observe(pane.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => { if (!loading && initialMessage) void jump(initialMessage); }, [loading]);
 
@@ -288,7 +336,8 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
         apply(latest.current.map(item => item.id === edit.id ? { ...item, text: draft.trim(), edited: true } : item));
       } else {
         sendNonce.current ||= nonceValue();
-        await api.send(group.id, topic.id, { text: draft.trim(), reply: reply?.id, file, nonce: sendNonce.current });
+        await api.send(group.id, topic.id, { text: draft.trim(), reply: reply?.id, file: file?.kind ? undefined : file,
+          saved: file?.kind ? file : undefined, nonce: sendNonce.current });
         shouldScroll.current = true;
       }
       sendNonce.current = null;
@@ -328,7 +377,7 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
     } catch (problem) { showError(problem); }
   }
 
-  return <main className="channel">
+  return <main className={`channel ${membersOpen ? 'with-members' : ''}`}>
     <header className="channel-header">
       <IconButton className="navigation-toggle" label="Open channels" onClick={mobileNav}><Menu size={21} /></IconButton>
       <Hash size={21} className="hash-heading" />
@@ -336,13 +385,13 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
       {topic.description && <span className="channel-description">{topic.description}</span>}
       <div className="channel-controls">
         {openCall && <IconButton label={activeCall ? 'Open call' : 'Join voice and video'} onClick={openCall}><Phone size={18} /></IconButton>}
-        {group.canManage && <IconButton label="Channel settings" onClick={manage}><ChevronDown size={18} /></IconButton>}
+        {group.canManage && <IconButton className="mobile-channel-settings" label="Channel settings" onClick={manage}><ChevronDown size={18} /></IconButton>}
         <IconButton label="Channel notifications" aria-pressed={topic.mutedUntil > Date.now()} onClick={() => setDialog({ kind: 'notifications' })}>
           {topic.mutedUntil > Date.now() ? <BellOff size={18} /> : <Bell size={18} />}
         </IconButton>
         <IconButton label="Pinned messages" onClick={() => setDialog({ kind: 'pins' })}><Pin size={18} /></IconButton>
         <IconButton label="Members" aria-pressed={membersOpen} className={membersOpen ? 'active' : ''} onClick={toggleMembers}><UsersRound size={19} /></IconButton>
-        <button className="search-trigger" aria-label="Search" onClick={() => setDialog({ kind: 'search' })}><Search size={15} /><span>Search</span></button>
+        <button className="search-trigger" aria-label="Search" onClick={() => setDialog({ kind: 'search' })}><span>Search {group.name}</span><Search size={16} /></button>
       </div>
     </header>
 
@@ -359,7 +408,10 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
           {loading && <div className="empty-state"><MessageSquare size={24} /><p>Loading messages…</p></div>}
           {messages.map((item, index) => <div key={item.id}>
             {separate(messages[index - 1]?.date, item.date) && <div className="date-divider"><span>{day.format(item.date)}</span></div>}
+            {item.id === unreadStart && <div className="unread-divider"><span>New</span></div>}
             <Message item={item} group={group} selected={highlight === item.id} action={action} jump={jump}
+              grouped={!item.reply && item.id !== unreadStart && messages[index - 1]?.author.id === item.author.id &&
+                !separate(messages[index - 1].date, item.date) && item.date - messages[index - 1].date < 7 * 60_000}
               navigate={name => {
                 const target = topics.find(channel => channel.name.toLowerCase() === name.toLowerCase());
                 return target ? () => selectTopic(target.id) : null;
@@ -387,7 +439,7 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
               if (next.size > 20 * 1024 * 1024) { setError('Choose a file under 20 MB.'); return; }
               sendNonce.current = null; setFile(next); setError('');
             }} />
-            <IconButton label="Attach file" disabled={Boolean(edit) || busy} onClick={() => input.current?.click()}><Plus size={19} /></IconButton>
+            <IconButton label="Attach file" disabled={Boolean(edit) || busy} onClick={() => { input.current.accept = ''; input.current.click(); }}><Plus size={19} /></IconButton>
             <textarea ref={composer} aria-label={`Message #${topic.name}`} placeholder={`Message #${topic.name}`} rows="1"
               maxLength={file || edit?.attachment ? 1024 : 4096} value={draft} disabled={busy}
               onChange={event => { setDraft(event.target.value); sendNonce.current = null; }}
@@ -395,19 +447,26 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing &&
                     (!matchMedia('(pointer: coarse)').matches || event.ctrlKey)) { event.preventDefault(); void submit(); }
               }} />
+            <IconButton className="media-button" label="Choose a GIF" disabled={Boolean(edit) || busy} onClick={() => setDialog({ kind: 'gifs' })}><span className="gif-icon">GIF</span></IconButton>
+            <IconButton className="media-button" label="Choose a sticker" disabled={Boolean(edit) || busy} onClick={() => setDialog({ kind: 'stickers' })}><Sticker /></IconButton>
             <div className="composer-emoji">
               <IconButton label="Insert emoji" onClick={() => setEmojiOpen(!emojiOpen)} aria-expanded={emojiOpen}><Smile size={19} /></IconButton>
               {emojiOpen && <div className="popup emoji-picker">{emojis.map(emoji => <button type="button" key={emoji} onClick={() => {
                 setDraft(value => value + emoji); sendNonce.current = null; setEmojiOpen(false); composer.current?.focus();
               }}>{emoji}</button>)}</div>}
             </div>
-            <button className="send-button" aria-label={edit ? 'Save message' : 'Send message'}
+            <button className="send-button" hidden={!edit && !file && !draft.trim() && !matchMedia('(pointer: coarse)').matches} aria-label={edit ? 'Save message' : 'Send message'}
               disabled={busy || (!draft.trim() && !file && !edit?.attachment)}><Send size={17} /></button>
           </div>
         </form>}
     </footer>
+    {memberPanel}
 
-    {['pins', 'search'].includes(dialog?.kind) && <SearchDialog api={api} group={group} topic={topic} kind={dialog.kind} close={() => setDialog(null)} jump={jump} />}
+    {['gifs', 'stickers'].includes(dialog?.kind) && <MediaPicker api={api} kind={dialog.kind} close={() => setDialog(null)}
+      select={item => { setFile(item); sendNonce.current = null; setDialog(null); composer.current?.focus(); }}
+      upload={accept => { setDialog(null); input.current.accept = accept; input.current.click(); }} />}
+    {['pins', 'search'].includes(dialog?.kind) && <SearchDialog api={api} group={group} topic={topic} topics={topics} kind={dialog.kind} close={() => setDialog(null)}
+      jump={(id, target) => target && target !== topic.id ? selectTopic(target, id) : jump(id)} />}
     {dialog?.kind === 'notifications' && <ChannelNotifications topic={topic} close={() => setDialog(null)}
       submit={async duration => {
         const { mutedUntil } = await api.muteTopic(group.id, topic.id, duration);

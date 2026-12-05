@@ -122,9 +122,10 @@ function MemberActions({ target, selfId, group, moderate, close }) {
   </Modal>;
 }
 
-export function Members({ api, group, selfId, close, visible }) {
+export function Members({ api, group, selfId, close, visible, searchOpen }) {
   const list = useMembers(api, group.id, { visible });
   const [person, setPerson] = useState(null);
+  useEffect(() => { if (!searchOpen) list.setQuery(''); }, [searchOpen, list.setQuery]);
   if (!visible) return null;
   const { matches, query, setQuery, error, more, pending, reload } = list;
   return <aside className="members" aria-label="Member list">
@@ -132,9 +133,9 @@ export function Members({ api, group, selfId, close, visible }) {
       <div><UsersRound size={17} /><h2>Members</h2>{matches && <span>{matches.count}</span>}</div>
       <IconButton label="Close members" className="members-close" onClick={close}><X size={18} /></IconButton>
     </div>
-    <label className="member-search"><Search size={14} />
+    {searchOpen && <label className="member-search"><Search size={14} />
       <input aria-label="Search members" placeholder="Search members" maxLength={100} value={query} onChange={event => setQuery(event.target.value)} />
-    </label>
+    </label>}
     <div className="members-list">
       {!matches && !error && <p>Loading members…</p>}
       <ErrorText>{error}</ErrorText>
@@ -142,7 +143,7 @@ export function Members({ api, group, selfId, close, visible }) {
       {[true, false].map(online => {
         const items = matches?.members.filter(member => Boolean(member.online) === online) || [];
         return items.length ? <section key={String(online)}>
-          <h3>{online ? 'Online' : 'Offline'} <span>· {items.length}</span></h3>
+          <h3>{online ? 'Online' : 'Offline'} <span>— {items.length}</span></h3>
           {items.map(user => <button className={`member ${online ? '' : 'offline'}`} key={user.id} onClick={() => setPerson(user)}>
             <Avatar user={user} small presence /><span><strong>{user.name}</strong>
               {user.role ? <small>{user.role}</small> : user.timedOutUntil > Date.now() && <small>Timed out</small>}

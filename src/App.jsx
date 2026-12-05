@@ -1,11 +1,11 @@
 import { ConnectionSettings, connectionLabels } from './ConnectionSettings.jsx';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Aperture, ArrowUpRight, ChevronDown, CircleHelp, ClipboardList, Compass, Hash, LogIn, LogOut, Menu, Mountain, Phone, Plus, RefreshCw, Search, Settings, Shield, UserPlus } from 'lucide-react';
+import { Aperture, ArrowLeft, ArrowRight, ArrowUpRight, CalendarDays, ChevronDown, CircleHelp, ClipboardList, Compass, Gem, Hash, HeadphoneOff, Headphones, House, Inbox, LockKeyhole, LogIn, LogOut, Menu, Mic, MicOff, Mountain, Phone, Plus, RefreshCw, Settings, Shield, UserPlus, UsersRound } from 'lucide-react';
 import { live, request } from './api.js';
 import { demo as sample, demoUser } from './demo.js';
 import { Channel } from './Channel.jsx';
 import { AuditLog, BannedMembers, Members } from './Members.jsx';
-import { AuthDialog, Avatar, ConfirmDialog, ErrorText, IconButton, initials, Modal, tone } from './ui.jsx';
+import { AuthDialog, Avatar, ConfirmDialog, ErrorText, IconButton, initials, Modal, Portrait, tone } from './ui.jsx';
 
 const marks = { fieldwork: Compass, afterhours: Aperture, offgrid: Mountain };
 const VoiceCall = lazy(() => import('./VoiceCall.jsx'));
@@ -49,8 +49,28 @@ function Switcher({ groups, topics, chooseServer, chooseTopic, close }) {
 function ServerMark({ group }) {
   const Mark = marks[group.id];
   return <span className={`server-mark ${group.color || tone(group.id)}`}>
-    {Mark ? <Mark size={21} strokeWidth={1.8} /> : initials(group.name)}
+    <Portrait src={group.avatar}>{Mark ? <Mark size={22} /> : initials(group.name)}</Portrait>
   </span>;
+}
+
+function ServerDetails({ api, group, kind, close }) {
+  const [info, setInfo] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    api[kind](group.id).then(value => { if (active) setInfo(value); }, problem => { if (active) setError(problem.message); });
+    return () => { active = false; };
+  }, [api, group.id, kind]);
+  const events = kind === 'events';
+  return <Modal title={events ? 'Events' : 'Server Boosts'} close={close}>
+    <ErrorText>{error}</ErrorText>
+    {!info && !error && <p role="status">Loading…</p>}
+    {info && (events ? info.length ? info.map(event => <div className="server-detail" key={event.date}>
+      <CalendarDays /><div><strong>{event.title}</strong><p>{new Date(event.date).toLocaleString()}</p></div>
+    </div>) : <p>No upcoming events in {group.name}.</p> : <div className="server-detail">
+      <Gem /><div><strong>Level {info.level}</strong><p>{info.boosts} {info.boosts === 1 ? 'boost' : 'boosts'}</p></div>
+    </div>)}
+  </Modal>;
 }
 
 function TopicEditor({ topic, close, save, remove }) {
@@ -151,7 +171,11 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
   const [callsAvailable, setCallsAvailable] = useState(false);
   const [call, setCall] = useState(null);
   const [callVisible, setCallVisible] = useState(false);
+  const [joinWithMic, setJoinWithMic] = useState(false);
+  const [joinDeafened, setJoinDeafened] = useState(false);
   const [membersOpen, setMembersOpen] = useState(() => !matchMedia('(max-width: 1050px)').matches);
+  const [memberSearch, setMemberSearch] = useState(false);
+  const [history, setHistory] = useState({ entries: [], index: -1 });
   const tabs = useRef(new Map());
   const group = groups.find(item => item.id === groupId);
   const topic = topics.find(item => item.id === topicId);
@@ -190,7 +214,7 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
   }, [api, onSessionError]);
 
   function openCall() {
-    if (!call) setCall({ groupId: group.id, topicId: topic.id, topicName: topic.name });
+    if (!call) setCall({ groupId: group.id, topicId: topic.id, topicName: topic.name, microphone: joinWithMic && !joinDeafened, deafened: joinDeafened });
     setCallVisible(true);
   }
 
@@ -244,11 +268,39 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
     setError(''); setGroupsLoading(false); setTopicsLoading(true);
     setTopics([]); setTopicId(0); setGroupId(selected); setMobileNav(true);
   };
-  const chooseTopic = id => {
+  const chooseTopic = (id, message) => {
     setError(''); setTopicId(id); tabs.current.set(group.id, id);
     setMobileNav(false); setMenu(false);
     if (initial.current && Number(initial.current[2]) !== id) initial.current = null;
+    if (message) initial.current = [null, group.id, id, message];
   };
+  useEffect(() => {
+    if (!groupId || !topicId || topicsLoading) return;
+    setHistory(previous => {
+      const current = previous.entries[previous.index];
+      if (current?.group === groupId && current.topic === topicId) return previous;
+      const entries = [...previous.entries.slice(0, previous.index + 1), { group: groupId, topic: topicId }].slice(-100);
+      return { entries, index: entries.length - 1 };
+    });
+  }, [groupId, topicId, topicsLoading]);
+  function historyIndex(direction) {
+    for (let i = history.index + direction; i >= 0 && i < history.entries.length; i += direction) {
+      const target = history.entries[i];
+      if (target.group === groupId ? topics.some(item => item.id === target.topic) : groups.some(item => item.id === target.group)) return i;
+    }
+    return -1;
+  }
+  const previousPage = historyIndex(-1);
+  const nextPage = historyIndex(1);
+  function visit(i) {
+    const target = history.entries[i];
+    setHistory({ entries: history.entries, index: i });
+    if (target.group === groupId) chooseTopic(target.topic);
+    else { tabs.current.set(target.group, target.topic); choose(target.group); setMobileNav(false); }
+  }
+  function showMembers() {
+    setMobileNav(false); setMembersOpen(true); setMemberSearch(true);
+  }
   const markRead = id => setTopics(previous => previous.map(item => item.id === id && item.unread ? { ...item, unread: 0 } : item));
   const setTopicMute = (id, mutedUntil) => {
     if (activeGroupId.current === groupId) setTopics(previous => previous.map(item => item.id === id ? { ...item, mutedUntil } : item));
@@ -257,14 +309,18 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
   return <>
     <div className="surface">
       <header className="topbar">
-        <div className="wordmark"><img src="/icon-192.png" alt="" /><strong>Anycord</strong></div>
-        <span className="top-context">{group?.name || 'Servers'}</span>
+        <div className="window-history">
+          <IconButton label="Go back" disabled={previousPage < 0 || topicsLoading} onClick={() => visit(previousPage)}><ArrowLeft /></IconButton>
+          <IconButton label="Go forward" disabled={nextPage < 0 || topicsLoading} onClick={() => visit(nextPage)}><ArrowRight /></IconButton>
+        </div>
+        <button className="top-context" aria-label="Quick Switcher" aria-keyshortcuts="Control+K Meta+K" onClick={() => setDialog('switcher')}>
+          {group && <ServerMark group={group} />}<span>{group?.name || 'Servers'}</span>
+        </button>
         <div className="top-actions">
-          {isDemo && <span className="demo-indicator"><i /> Demo workspace</span>}
           {call && <IconButton label="Open active call" className="active" onClick={() => setCallVisible(true)}><Phone size={17} /></IconButton>}
-          <IconButton label="Quick Switcher" aria-keyshortcuts="Control+K Meta+K" onClick={() => setDialog('switcher')}><Search size={17} /></IconButton>
+          <IconButton label="Inbox" onClick={() => setDialog('inbox')}><Inbox size={17} /></IconButton>
           <IconButton className="help-button" label="Help" onClick={() => setDialog('help')}><CircleHelp size={17} /></IconButton>
-          {isDemo && <button className="connect" onClick={openAuth}><LogIn size={15} /><span>Sign in</span></button>}
+          {isDemo && <button className="mobile-sign-in" onClick={openAuth}>Sign in</button>}
         </div>
       </header>
       <div className="workspace">
@@ -278,11 +334,11 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
               <IconButton className="rail-add" label="Add a server" onClick={() => setDialog('add-server')}><Plus size={22} /></IconButton>
               {!isDemo && <IconButton className="rail-add" label="Refresh servers" onClick={() => fetchGroups(true)}><RefreshCw size={17} /></IconButton>}
             </div>
-            <IconButton className="rail-settings" label="User settings" onClick={() => setDialog('settings')}><Settings size={19} /></IconButton>
           </nav>
           <aside className="topic-sidebar" aria-label="Channels">
             <div className="server-header">
-              <button onClick={() => setMenu(!menu)} aria-expanded={menu} disabled={!group}><span>{group?.name || 'Servers'}</span><ChevronDown size={17} /></button>
+              <button className="server-heading" onClick={() => setMenu(!menu)} aria-expanded={menu} disabled={!group}><House size={17} /><span>{group?.name || 'Servers'}</span><ChevronDown size={15} /></button>
+              {group && (isDemo || group.canInvite || group.username) && <IconButton label="Invite people" onClick={() => setDialog('invite')}><UserPlus size={19} /></IconButton>}
               {menu && group && <><div className="menu-dismiss" onClick={() => setMenu(false)} /><div className="popup server-menu">
                 {(isDemo || group.canInvite || group.username) && <button onClick={() => { setMenu(false); setDialog('invite'); }}><UserPlus size={16} /> Invite people</button>}
                 {group.canManage && <button onClick={() => { setMenu(false); setDialog('create'); }}><Plus size={16} /> Create channel</button>}
@@ -294,18 +350,27 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
             </div>
             <div className="topic-list">
               {group && <>
+                <div className="server-shortcuts">
+                  <button onClick={() => setDialog('events')}><CalendarDays />Events</button>
+                  <button onClick={showMembers}><UsersRound />Members</button>
+                  <button onClick={() => setDialog('boosts')}><Gem />Server Boosts</button>
+                </div>
                 <div className="category">
-                  <button onClick={() => setExpanded(!expanded)} aria-expanded={expanded}><ChevronDown size={13} className={expanded ? '' : 'rotated'} /> Text channels</button>
+                  <button onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>Text Channels<ChevronDown size={13} className={expanded ? '' : 'rotated'} /></button>
                   {group.canManage && <IconButton label="Create channel" onClick={() => setDialog('create')}><Plus size={15} /></IconButton>}
                 </div>
                 {topicsLoading && !topics.length && <p>Loading channels…</p>}
                 {expanded && topics.map(item => {
                   const unread = item.mutedUntil > Date.now() ? 0 : item.unread;
-                  return <button key={item.id}
-                    className={`topic-button ${topicId === item.id ? 'selected' : ''} ${unread ? 'unread' : ''}`}
+                  const selected = topicId === item.id;
+                  return <div className={`topic-row ${selected ? 'selected' : ''} ${unread ? 'unread' : ''}`} key={item.id}><button
+                    className="topic-button"
                     aria-current={topicId === item.id ? 'page' : undefined} onClick={() => chooseTopic(item.id)}>
-                    <Hash size={17} /><span>{item.name}</span>{unread > 0 && <small>{unread}</small>}
-                  </button>;
+                    {item.closed ? <LockKeyhole size={18} /> : <Hash size={20} />}<span>{item.name}</span>
+                  </button>{selected && <div className="topic-actions">
+                    {(isDemo || group.canInvite || group.username) && <IconButton label="Invite to channel" onClick={() => setDialog('invite')}><UserPlus size={15} /></IconButton>}
+                    {group.canManage && <IconButton label="Edit channel" onClick={() => setDialog('manage')}><Settings size={15} /></IconButton>}
+                  </div>}</div>;
                 })}
                 {!topicsLoading && !topics.length && !error && <p>No visible channels.</p>}
               </>}
@@ -320,18 +385,27 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
               <button className="account-identity" onClick={() => setAccountMenu(!accountMenu)} aria-expanded={accountMenu} aria-label="Account menu">
                 <Avatar small user={user} presence /><span><strong>{user.name}</strong><small>{isDemo ? 'Demo account' : user.username ? '@' + user.username : 'Signed in'}</small></span>
               </button>
-              <IconButton label="Account settings" onClick={() => setDialog('settings')}><Settings size={17} /></IconButton>
+              {isDemo && <button className="account-sign-in" onClick={openAuth}>Sign in</button>}
+              <span id="voice-controls">{!call && <>
+                <IconButton label={joinWithMic ? 'Mute microphone on join' : 'Enable microphone on join'} className={joinWithMic && !joinDeafened ? '' : 'voice-off'} disabled={joinDeafened}
+                  aria-pressed={!joinWithMic || joinDeafened} onClick={() => setJoinWithMic(!joinWithMic)}>{joinWithMic && !joinDeafened ? <Mic /> : <MicOff />}</IconButton>
+                <IconButton label={joinDeafened ? 'Undeafen on join' : 'Deafen on join'} className={joinDeafened ? 'voice-off' : ''}
+                  aria-pressed={joinDeafened} onClick={() => setJoinDeafened(!joinDeafened)}>{joinDeafened ? <HeadphoneOff /> : <Headphones />}</IconButton>
+              </>}</span>
+              <IconButton label="Account settings" onClick={() => setDialog('settings')}><Settings size={19} /></IconButton>
             </div>
           </aside>
         </div>
         {group && topic ? <>
           <Channel key={`${group.id}/${topic.id}`} api={api} demo={isDemo} group={group} topic={topic} mobileNav={() => setMobileNav(true)}
-            membersOpen={membersOpen} toggleMembers={() => setMembersOpen(!membersOpen)} manage={() => setDialog('manage')}
+            membersOpen={membersOpen} toggleMembers={() => { setMemberSearch(false); setMembersOpen(!membersOpen); }} manage={() => setDialog('manage')}
+            memberPanel={<>
+              {membersOpen && <button className="members-backdrop" onClick={() => setMembersOpen(false)} aria-label="Close member list" />}
+              <Members key={group.id} api={api} group={group} selfId={user.id} visible={membersOpen} searchOpen={memberSearch} close={() => setMembersOpen(false)} />
+            </>}
             openCall={callsAvailable ? openCall : undefined} activeCall={Boolean(call)}
             onSessionError={onSessionError} onRead={markRead} onMuteChange={setTopicMute} topics={topics} selectTopic={chooseTopic}
             initialMessage={initial.current?.[1] === group.id && Number(initial.current?.[2]) === topic.id ? Number(initial.current[3]) : null} />
-          {membersOpen && <button className="members-backdrop" onClick={() => setMembersOpen(false)} aria-label="Close member list" />}
-          <Members key={group.id} api={api} group={group} selfId={user.id} visible={membersOpen} close={() => setMembersOpen(false)} />
         </> : <main className="channel blank-channel">
           <header className="channel-header"><IconButton className="navigation-toggle" label="Open channels" onClick={() => setMobileNav(true)}><Menu size={21} /></IconButton><strong>{group?.name || 'Servers'}</strong></header>
           <div className="empty-state">
@@ -352,6 +426,14 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
 
     {dialog === 'switcher' && <Switcher groups={groups} topics={topics} chooseTopic={chooseTopic}
       chooseServer={id => { choose(id); setMobileNav(false); }} close={() => setDialog('')} />}
+    {dialog === 'inbox' && <Modal title="Inbox" close={() => setDialog('')}>
+      <h3>{group?.name || 'Unread channels'}</h3>
+      {topics.some(item => item.unread && !(item.mutedUntil > Date.now())) ? <div className="search-results">
+        {topics.filter(item => item.unread && !(item.mutedUntil > Date.now())).map(item => <button key={item.id} onClick={() => { chooseTopic(item.id); setDialog(''); }}>
+          <Hash size={18} /><strong>{item.name}</strong><small>{item.unread} unread</small></button>)}
+      </div> : <p>You’re all caught up.</p>}
+    </Modal>}
+    {group && ['events', 'boosts'].includes(dialog) && <ServerDetails key={dialog} api={api} group={group} kind={dialog} close={() => setDialog('')} />}
     {dialog === 'help' && <Modal title="Help" close={() => setDialog('')}>
       <p>Choose a server, then open a text channel to read and send messages. Use the channel header to search, see pins, or show members.</p>
       <p>Press Ctrl+K or Command+K to switch servers or find a channel in the current server.</p>

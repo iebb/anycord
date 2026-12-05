@@ -22,7 +22,10 @@ export const live = {
   leaveForum: group => request(groupPath(group) + '/leave', 'POST'),
   forums: refresh => request(refresh ? '/forums?refresh=1' : '/forums'),
   topics: group => request(groupPath(group) + '/topics'),
+  events: group => request(groupPath(group) + '/events'),
+  boosts: group => request(groupPath(group) + '/boosts'),
   callStatus: () => request('/calls'),
+  mediaLibrary: kind => request('/library/' + kind),
   joinCall: (group, topic) => request(topicPath(group, topic) + '/call', 'POST'),
   members: (group, { offset = 0, q = '', banned = false } = {}) =>
     request(groupPath(group) + '/members?' + new URLSearchParams({ offset, q, banned: banned ? '1' : '0' })),
@@ -31,9 +34,10 @@ export const live = {
   audit: (group, before) => request(groupPath(group) + '/audit' + (before ? `?before=${before}` : '')),
   history: (group, topic, before) => request(topicPath(group, topic) + '/messages' + (before ? `?before=${before}` : '')),
   search: (group, topic, query, pinned) => request(topicPath(group, topic) + '/search?' + (pinned ? 'pinned=1' : new URLSearchParams({ q: query }))),
-  send: (group, topic, { text, reply, file, nonce }) => {
+  searchServer: (group, q) => request(groupPath(group) + '/search?' + new URLSearchParams({ q })),
+  send: (group, topic, { text, reply, file, nonce, saved }) => {
     const path = topicPath(group, topic) + '/messages';
-    if (!file) return request(path, 'POST', { text, reply, nonce });
+    if (!file) return request(path, 'POST', { text, reply, nonce, saved });
     const input = new FormData();
     input.append('text', text);
     input.append('nonce', nonce);

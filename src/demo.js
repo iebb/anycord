@@ -10,6 +10,8 @@ const members = [
   { id: 'theo', name: 'Theo Miller', username: 'theo', color: 'gold' },
 ];
 const privileges = { canManage: true, canWrite: true, canPin: true, canDelete: true, canModerate: true, canViewAudit: true };
+for (const member of members) member.avatar = '/demo-art/' + member.id + '.png';
+const knownMembers = new Map(members.map(member => [member.id, member]));
 const forums = [
   { id: 'fieldwork', name: 'Fieldwork Studio', short: 'F', color: 'sage', ...privileges },
   { id: 'afterhours', name: 'After Hours', short: 'A', color: 'mauve', ...privileges },
@@ -38,6 +40,9 @@ const initial = {
     { id: 101, date: date(9, 31), author: members[1], text: 'I pulled together a few references from the coast last weekend. The muted tones here feel right for the direction we talked about.', attachment: { url: '/coast.webp', image: true, name: 'big-sur-study.webp' }, reactions: [{ emoji: '❤️', count: 3 }, { emoji: '🌿', count: 2 }] },
     { id: 102, date: date(9, 38), author: members[2], text: 'That light is beautiful. The blue-grey would make a great secondary color.', reply: { id: 101, text: 'I pulled together a few references from the coast last weekend.' } },
     { id: 103, date: date(9, 46), author: members[4], text: 'Agreed. I’ll bring a couple of palette options to the walkthrough.' },
+    { id: 104, date: date(10, 12), author: members[0], text: 'Here’s the artwork we used for the emoji set.\nhttps://github.com/microsoft/fluentui-emoji',
+      embed: { site: 'GitHub', title: 'microsoft/fluentui-emoji', description: 'A collection of familiar, friendly, and modern emoji from Microsoft.',
+        url: 'https://github.com/microsoft/fluentui-emoji', image: '/demo-art/fluent-emoji.webp' } },
   ],
   'fieldwork/2': [{ id: 200, date: date(8, 0), author: members[0], text: 'Studio walkthrough on Friday. Add your work in #design-review.' }],
   'fieldwork/3': [{ id: 300, date: date(8, 10), author: members[0], text: 'Welcome to the studio! Tell us a little about yourself.' }],
@@ -70,6 +75,7 @@ function log(group, text) {
 }
 
 function show(message) {
+  if (!message.author.avatar && knownMembers.has(message.author.id)) message = { ...message, author: knownMembers.get(message.author.id) };
   if (!message.attachment?.local) return message;
   return { ...message, attachment: { ...message.attachment, url: blobs.get(message.id) } };
 }
@@ -77,7 +83,14 @@ function show(message) {
 export const demo = {
   forums: async () => state.forums.map(group => ({
     ...group, canModerate: true, canViewAudit: true, canLeave: !group.id.startsWith('demo-'),
+    avatar: forums.some(item => item.id === group.id) && !group.id.startsWith('demo-') ? '/demo-art/' + group.id + '.png' : undefined,
   })),
+  events: async () => [],
+  boosts: async () => ({ level: 0, boosts: 0 }),
+  mediaLibrary: async kind => kind === 'stickers' ? members.map(member => ({
+    kind, id: member.id, name: ({ mara: 'Fox', eli: 'Panda', noor: 'Cat', me: 'Frog', rowan: 'Penguin', ari: 'Lion', sasha: 'Koala', theo: 'Otter' })[member.id],
+    thumbnail: member.avatar,
+  })) : [],
   createForum: async name => {
     const id = 'demo-' + state.nextId++;
     state.forums.push({ id, name, ...privileges });
@@ -127,11 +140,15 @@ export const demo = {
   },
   search: async (group, topic, query, pinned) => list(group, topic).filter(item =>
     pinned ? item.pinned : item.text.toLowerCase().includes(query.toLowerCase())).reverse().map(show),
-  send: async (group, topic, { text, reply, file, nonce }) => {
+  searchServer: async (group, query) => (state.topics[group] || []).flatMap(topic => list(group, topic.id)
+    .filter(item => item.text.toLowerCase().includes(query.toLowerCase())).map(item => ({ ...show(item), topicId: topic.id })))
+    .sort((a, b) => b.date - a.date).slice(0, 50),
+  send: async (group, topic, { text, reply, file, nonce, saved }) => {
     if (replies.has(nonce)) return;
     const id = state.nextId++;
     const reference = reply && find(group, topic, reply);
-    const attachment = file ? { name: file.name, size: file.size, image: /^image\/(jpeg|png|gif|webp)$/.test(file.type), local: true } : undefined;
+    const attachment = saved ? { name: saved.name, url: saved.thumbnail, image: true } :
+      file ? { name: file.name, size: file.size, image: /^image\/(jpeg|png|gif|webp)$/.test(file.type), local: true } : undefined;
     if (file) blobs.set(id, URL.createObjectURL(file));
     const messages = list(group, topic);
     messages.push({

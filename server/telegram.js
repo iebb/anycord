@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Api } from 'teleproto';
 import { CustomFile } from 'teleproto/client/uploads';
+import { getInputDocument } from 'teleproto/Utils';
 import bigInt from 'big-integer';
 
 export const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -99,14 +100,27 @@ function mediaInfo(message, base) {
   if (media instanceof Api.MessageMediaDocument && media.document instanceof Api.Document) {
     const document = media.document;
     const name = document.attributes.find((a) => a instanceof Api.DocumentAttributeFilename)?.fileName;
+    const sticker = document.attributes.find(a => a instanceof Api.DocumentAttributeSticker);
+    const animated = sticker || document.attributes.some(a => a instanceof Api.DocumentAttributeAnimated);
     return {
       url: base + '/media', name: name || 'Attachment', size: Number(document.size),
       image: /^(image\/(jpeg|png|gif|webp))$/.test(document.mimeType) && Number(document.size) <= 20 * 1024 * 1024,
+      video: Boolean(animated && ['video/mp4', 'video/webm'].includes(document.mimeType) && Number(document.size) <= 20 * 1024 * 1024),
+      thumbnail: sticker && document.mimeType === 'application/x-tgsticker' && document.thumbs?.length ? base + '/thumbnail' : undefined,
     };
   }
   if (media && !(media instanceof Api.MessageMediaEmpty) && !(media instanceof Api.MessageMediaWebPage)) {
     return { name: 'Open in Telegram to view this attachment' };
   }
+}
+
+function linkEmbed(message, base) {
+  const page = message.media?.webpage;
+  if (!(page instanceof Api.WebPage) || !/^https?:\/\//i.test(page.url)) return undefined;
+  return {
+    url: page.url, site: page.siteName, title: page.title, description: page.description,
+    image: page.photo instanceof Api.Photo ? base + '/media' : undefined,
+  };
 }
 
 function uploadMime(buffer) {
@@ -126,10 +140,51 @@ export class TelegramForum {
     this.client = client;
     this.groups = new Map();
     this.groupsAt = 0;
+    this.photos = new Map();
+    this.savedMedia = new Map();
+  }
+
+  withPhoto(entity, info) {
+    if (!entity.photo?.photoId) return info;
+    const id = String(entity.photo.photoId);
+    this.photos.delete(id);
+    this.photos.set(id, entity);
+    if (this.photos.size > 2048) this.photos.delete(this.photos.keys().next().value);
+    return { ...info, avatar: '/api/avatars/' + id };
+  }
+
+  profile(entity) {
+    return this.withPhoto(entity, person(entity));
+  }
+
+  async avatar(id) {
+    const entity = this.photos.get(id);
+    if (!entity || String(entity.photo?.photoId) !== id) throw fail(404, 'Profile photo unavailable.');
+    const bytes = await this.client.downloadProfilePhoto(entity, { isBig: false });
+    if (!Buffer.isBuffer(bytes) || !bytes.length) throw fail(404, 'Profile photo unavailable.');
+    return bytes;
+  }
+
+  async mediaLibrary(kind) {
+    if (!['gifs', 'stickers'].includes(kind)) throw fail(404, 'Media library unavailable.');
+    let library = this.savedMedia.get(kind);
+    if (!library || Date.now() - library.fetched > 60_000) {
+      const result = await this.client.invoke(kind === 'gifs' ? new Api.messages.GetSavedGifs({ hash: 0 }) : new Api.messages.GetRecentStickers({ hash: 0 }));
+      const documents = (result.gifs || result.stickers || []).filter(doc => doc instanceof Api.Document).slice(0, 100);
+      library = { documents, fetched: Date.now() };
+      this.savedMedia.set(kind, library);
+    }
+    return library.documents;
+  }
+
+  async savedDocument(kind, id) {
+    const doc = (await this.mediaLibrary(kind)).find(item => String(item.id) === id);
+    if (!doc) throw fail(404, 'This item is no longer in your library.');
+    return doc;
   }
 
   async forums(force = false) {
-    if (!force && this.groupsAt + 60_000 > Date.now()) return [...this.groups.values()].map(forumInfo);
+    if (!force && this.groupsAt + 60_000 > Date.now()) return [...this.groups.values()].map(entity => this.withPhoto(entity, forumInfo(entity)));
     if (!this.discovery) {
       this.discovery = (async () => {
         const groups = new Map();
@@ -144,14 +199,14 @@ export class TelegramForum {
       })().finally(() => { this.discovery = null; });
     }
     await this.discovery;
-    return [...this.groups.values()].map(forumInfo);
+    return [...this.groups.values()].map(entity => this.withPhoto(entity, forumInfo(entity)));
   }
 
   async group(id) {
     await this.forums();
     const entity = this.groups.get(id);
     if (!entity) throw fail(404, 'Server is unavailable.');
-    return { entity, info: forumInfo(entity), peer: await this.client.getInputEntity(entity) };
+    return { entity, info: this.withPhoto(entity, forumInfo(entity)), peer: await this.client.getInputEntity(entity) };
   }
 
   async topics(group) {
@@ -198,22 +253,24 @@ export class TelegramForum {
   }
 
   format(group, topic, result, messages) {
-    const users = new Map([...(result.users || []), ...(result.chats || [])].map(user => [String(user.id), person(user)]));
+    const users = new Map([...(result.users || []), ...(result.chats || [])].map(user => [String(user.id), this.profile(user)]));
     const names = new Map(visible(result.messages).map(message => [message.id, message.message]));
     return messages.map((message) => {
       const authorId = String(message.fromId?.userId || message.fromId?.channelId || group.info.id);
+      const topicId = topic ?? messageTopic(message);
+      const mediaBase = `/api/forums/${group.info.id}/topics/${topicId}/messages/${message.id}`;
       const reference = message.replyTo?.replyToMsgId;
       return {
-        id: message.id, text: message.message || '', date: message.date * 1000,
+        id: message.id, topicId, text: message.message || '', date: message.date * 1000,
         author: users.get(authorId) || { id: authorId, name: message.postAuthor || group.info.name },
         own: Boolean(message.out), edited: Boolean(message.editDate), pinned: Boolean(message.pinned),
-        reply: reference && (topic === 1 || reference !== topic)
+        reply: reference && (topicId === 1 || reference !== topicId)
           ? { id: reference, text: names.get(reference) || '' } : null,
         reactions: (message.reactions?.results || []).map(({ reaction, count, chosenOrder }) => ({
           emoji: reaction.emoticon || (reaction.documentId ? '✦' : '⭐'),
           count, chosen: chosenOrder != null, custom: !(reaction instanceof Api.ReactionEmoji),
         })),
-        attachment: mediaInfo(message, `/api/forums/${group.info.id}/topics/${topic}/messages/${message.id}`),
+        attachment: mediaInfo(message, mediaBase), embed: linkEmbed(message, mediaBase),
       };
     });
   }
@@ -255,7 +312,7 @@ export class TelegramForum {
       peer: group.peer, q: query, topMsgId: topic, filter: pinned ? new Api.InputMessagesFilterPinned() : new Api.InputMessagesFilterEmpty(),
       minDate: 0, maxDate: 0, offsetId: 0, addOffset: 0, limit: 50, maxId: 0, minId: 0, hash: 0,
     }));
-    return this.format(group, topic, result, visible(result.messages).filter((message) => messageTopic(message) === topic));
+    return this.format(group, topic, result, visible(result.messages).filter(message => !topic || messageTopic(message) === topic));
   }
 
   async getMessage(group, topic, id, formatted = false) {
@@ -265,10 +322,15 @@ export class TelegramForum {
     return formatted ? this.format(group, topic, result, [message])[0] : message;
   }
 
-  async send(group, topic, text, replyId, upload, nonce) {
+  async send(group, topic, text, replyId, upload, nonce, saved) {
     if (replyId) await this.getMessage(group, topic, replyId);
     const replyTo = threadReply(topic, replyId);
     const parameters = { peer: group.peer, message: text, replyTo, randomId: nonce ? bigInt(nonce) : randomId() };
+    if (saved) {
+      const document = await this.savedDocument(saved.kind, saved.id);
+      await this.client.invoke(new Api.messages.SendMedia({ ...parameters, media: new Api.InputMediaDocument({ id: getInputDocument(document) }) }));
+      return;
+    }
     if (!upload) {
       await this.client.invoke(new Api.messages.SendMessage(parameters));
       return;
@@ -294,7 +356,7 @@ export class TelegramForum {
       const participant = participants.get(String(user.id));
       const rights = activeRights(participant);
       return {
-        ...person(user),
+        ...this.profile(user),
         role: participant instanceof Api.ChannelParticipantCreator ? 'Owner' :
           participant instanceof Api.ChannelParticipantAdmin ? 'Admin' : '',
         timedOutUntil: isTimeout(rights) ? rights.untilDate * 1000 : null,
@@ -373,7 +435,7 @@ export class TelegramForum {
         promote: true, demote: true, info: true, settings: true, pinned: true, edit: true, delete: true, forums: true,
       }),
     }));
-    const people = new Map((result.users || []).map(user => [String(user.id), person(user)]));
+    const people = new Map((result.users || []).map(user => [String(user.id), this.profile(user)]));
     const events = result.events || [];
     return {
       entries: events.map(event => ({

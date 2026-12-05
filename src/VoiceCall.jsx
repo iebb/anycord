@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { HeadphoneOff, Headphones, Mic, MicOff, PhoneOff, Video, VideoOff } from 'lucide-react';
 import { ConnectionState, Room, RoomEvent, Track, VideoPresets } from 'livekit-client';
-import { Avatar, ErrorText, Modal } from './ui.jsx';
+import { Avatar, ErrorText, IconButton, Modal } from './ui.jsx';
 
 const roomOptions = {
   adaptiveStream: true,
@@ -75,7 +76,7 @@ export default function VoiceCall({ api, call, visible, hide, leave, onSessionEr
   const [members, setMembers] = useState([]);
   const [canPublish, setCanPublish] = useState(false);
   const [canHear, setCanHear] = useState(true);
-  const [deafened, setDeafened] = useState(false);
+  const [deafened, setDeafened] = useState(call.deafened);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const self = members[0];
@@ -99,7 +100,13 @@ export default function VoiceCall({ api, call, visible, hide, leave, onSessionEr
         if (!active) return;
         setCanPublish(grant.canPublish);
         await room.connect(grant.url, grant.token);
-        if (active) refresh();
+        if (active) {
+          refresh();
+          if (call.microphone && !call.deafened && grant.canPublish) {
+            try { await room.localParticipant.setMicrophoneEnabled(true); }
+            catch { if (active) setError('Could not enable the microphone.'); }
+          }
+        }
         else await room.disconnect();
       } catch (problem) {
         if (!active) return;
@@ -145,12 +152,20 @@ export default function VoiceCall({ api, call, visible, hide, leave, onSessionEr
       if (currentRoom.current === room) setDeafened(!deafened);
     }, deafened ? 'Could not enable incoming audio.' : 'Could not mute the microphone.');
   }
+  const toggleMic = () => update(room => room.localParticipant.setMicrophoneEnabled(!self?.microphoneOn), 'Could not change microphone access.');
+  const dock = document.getElementById('voice-controls');
 
   const stateLabel = connected ? (canPublish ? 'Connected' : 'Connected · Listen only') :
     status === ConnectionState.Disconnected ? 'Disconnected' :
       status === ConnectionState.Reconnecting ? 'Reconnecting…' : 'Connecting…';
 
   return <>
+    {dock && createPortal(<>
+      <IconButton label={self?.microphoneOn ? 'Mute call microphone' : 'Unmute call microphone'} className={self?.microphoneOn ? '' : 'voice-off'}
+        disabled={!connected || !canPublish || pending || deafened} onClick={toggleMic}>{self?.microphoneOn ? <Mic /> : <MicOff />}</IconButton>
+      <IconButton label={deafened ? 'Undeafen call' : 'Deafen call'} className={deafened ? 'voice-off' : ''}
+        disabled={!connected || pending} onClick={toggleDeafen}>{deafened ? <HeadphoneOff /> : <Headphones />}</IconButton>
+    </>, dock)}
     {members.filter(member => member.audio).map(member =>
       <Media key={member.id} track={member.audio} label={`Audio from ${member.name}`} muted={deafened} />)}
     {visible && <Modal title={`Call in #${call.topicName}`} wide close={hide}>
@@ -175,7 +190,7 @@ export default function VoiceCall({ api, call, visible, hide, leave, onSessionEr
           {canPublish && <>
             <button className={self?.microphoneOn ? 'secondary' : 'secondary call-muted'}
               disabled={pending || deafened}
-              onClick={() => update(room => room.localParticipant.setMicrophoneEnabled(!self?.microphoneOn), 'Could not change microphone access.')}>
+              onClick={toggleMic}>
               {self?.microphoneOn ? <Mic size={16} /> : <MicOff size={16} />}
               {self?.microphoneOn ? 'Mute microphone' : 'Turn on microphone'}
             </button>

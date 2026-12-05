@@ -38,6 +38,39 @@ test('history and individual messages stay within the selected topic', async () 
   assert.equal((await forum.getMessage(group, 5, 21)).id, 21);
 });
 
+test('server search links messages and previews to their originating topic', async () => {
+  const preview = new Api.Message({ ...inTopic.toJSON(), id: 42, date: 12, replyTo: inTopic.replyTo,
+    message: 'https://example.org/page', media: new Api.MessageMediaWebPage({
+      webpage: new Api.WebPage({ url: 'https://example.org/page', title: 'Example', photo: new Api.Photo({ id: 43 }) }),
+    }) });
+  const forum = new TelegramForum({ async invoke() { return { messages: [general, preview] }; } });
+  const results = await forum.search(group, undefined, 'example');
+  assert.deepEqual(results.map(item => item.topicId), [1, 5]);
+  assert.equal(results[1].embed.image, '/api/forums/100/topics/5/messages/42/media');
+  assert.deepEqual((await forum.search(group, 1, 'example')).map(item => item.id), [20]);
+});
+
+test('profile photos and saved stickers belong to the Telegram session that discovered them', async () => {
+  const user = new Api.User({ id: 50, firstName: 'Robin', photo: new Api.UserProfilePhoto({ photoId: 15 }) });
+  const doc = new Api.Document({ id: 25, accessHash: 42, fileReference: Buffer.alloc(0), mimeType: 'image/webp', attributes: [] });
+  const requests = [];
+  const forum = new TelegramForum({
+    async downloadProfilePhoto(entity) { assert.equal(entity, user); return Buffer.from('photo'); },
+    async invoke(request) {
+      requests.push(request);
+      if (request instanceof Api.messages.GetRecentStickers) return { stickers: [doc] };
+      return {};
+    },
+  });
+  assert.equal(forum.profile(user).avatar, '/api/avatars/15');
+  assert.equal((await forum.avatar('15')).toString(), 'photo');
+  await assert.rejects(new TelegramForum({}).avatar('15'), { status: 404 });
+  await forum.send(group, 5, '', null, null, '100', { kind: 'stickers', id: '25' });
+  assert.ok(requests.at(-1) instanceof Api.messages.SendMedia);
+  assert.equal(requests.at(-1).replyTo.replyToMsgId, 5);
+  await assert.rejects(forum.savedDocument('stickers', '26'), { status: 404 });
+});
+
 test('General falls back to filtering group history if thread 1 is unavailable', async () => {
   const forum = new TelegramForum({
     async invoke(request) {

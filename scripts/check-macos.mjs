@@ -21,10 +21,23 @@ try {
   const context = browser.contexts()[0];
   const page = context.pages()[0] || await context.waitForEvent('page');
   await page.getByRole('button', { name: 'Sign in', exact: true }).first().waitFor({ timeout: 30_000 });
-  const works = await page.evaluate(async () => location.hostname === '127.0.0.1' &&
-    (await (await fetch('/api/auth/status')).json()).stage === 'signed-out');
+  const title = await page.locator('.topbar').evaluate(bar => ({
+    height: bar.getBoundingClientRect().height, y: bar.getBoundingClientRect().top,
+    nativeInset: parseFloat(getComputedStyle(bar).paddingLeft),
+    extraFrame: window.outerHeight - window.innerHeight,
+  }));
+  if (title.height !== 32 || title.y !== 0 || title.nativeInset < 74 || title.extraFrame > 4) {
+    throw new Error('The Mac controls and server title must share one 32px title bar.');
+  }
+  const works = await page.evaluate(async () => {
+    const status = await (await fetch('/api/auth/status')).json();
+    return location.hostname === '127.0.0.1' && status.stage === 'signed-out' && status.configured === true;
+  });
   if (!works) throw new Error('The embedded backend did not answer the sign-in screen.');
-  console.log('The extracted Anycord app opened its sign-in screen in direct mode.');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Use my own API credentials' }).waitFor();
+  if (await page.getByLabel('Telegram API ID', { exact: true }).count()) throw new Error('The packaged app asked for an API ID on first sign-in.');
+  console.log('The extracted app opened direct Telegram sign-in with its packaged credentials.');
 } finally {
   await browser.close();
 }

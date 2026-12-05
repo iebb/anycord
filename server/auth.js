@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { Api, TelegramClient } from 'teleproto';
 import { StringSession } from 'teleproto/sessions';
 import QRCode from 'qrcode';
-import { fail, person, TelegramForum } from './telegram.js';
+import { fail, TelegramForum } from './telegram.js';
+import { parseCredentials } from './credentials.js';
 
 const cookieName = 'anycord_session';
 const pendingAge = 5 * 60_000;
@@ -11,14 +12,6 @@ const authError = (err) => err?.errorMessage || err?.message || '';
 const is = (err, text) => authError(err).includes(text);
 const sessionId = () => randomBytes(32).toString('hex');
 
-function parseCredentials(rawId, rawHash) {
-  if (!['number', 'string'].includes(typeof rawId) || typeof rawHash !== 'string') return null;
-  const id = String(rawId).trim();
-  const apiHash = rawHash.trim().toLowerCase();
-  if (!/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647 || !/^[a-f0-9]{32}$/i.test(apiHash)) return null;
-  return { apiId: Number(id), apiHash };
-}
-
 function safeDisconnect(client) {
   Promise.resolve(client.destroy()).catch(() => {});
 }
@@ -26,7 +19,7 @@ function safeDisconnect(client) {
 export function createTelegramClient(apiId, apiHash, transport) {
   const client = new TelegramClient(new StringSession(''), apiId, apiHash, {
     connectionRetries: 1, requestRetries: 1, retryDelay: 500, timeout: 10,
-    floodSleepThreshold: 0, deviceModel: 'Anycord', appVersion: '0.2.0', transport,
+    floodSleepThreshold: 0, deviceModel: 'Anycord', appVersion: '0.2.1', transport,
   });
   client.setLogLevel('none');
   return client;
@@ -62,7 +55,8 @@ export function installAuth(app, env, makeClient = createTelegramClient) {
 
   function authorized(session, user) {
     if (session.controller.signal.aborted) return;
-    session.user = person(user);
+    session.forum = new TelegramForum(session.client);
+    session.user = session.forum.profile(user);
     session.stage = 'signed-in';
     session.qr = null;
     session.phone = null;
@@ -70,7 +64,6 @@ export function installAuth(app, env, makeClient = createTelegramClient) {
     session.credentials = null;
     session.problem = null;
     session.expires = Date.now() + sessionAge;
-    session.forum = new TelegramForum(session.client);
   }
 
   function status(session) {

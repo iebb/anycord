@@ -6,9 +6,14 @@ const colors = ['sage', 'mauve', 'gold', 'rust', 'blue', 'violet'];
 export const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
 export const tone = (id = '') => colors[Array.from(String(id)).reduce((total, char) => total + char.codePointAt(0), 0) % colors.length];
 
+export function Portrait({ src, children }) {
+  const [failed, setFailed] = useState(null);
+  return src && failed !== src ? <img src={src} alt="" loading="lazy" onError={() => setFailed(src)} /> : children;
+}
+
 export function Avatar({ user, small, presence }) {
   return <span className={`avatar ${user.color || tone(user.id)}${small ? ' avatar-small' : ''}`} aria-hidden="true">
-    {initials(user.name)}{presence && <i className={user.online ? 'online' : ''} />}
+    <Portrait src={user.avatar}>{initials(user.name)}</Portrait>{presence && <i className={user.online ? 'online' : ''} />}
   </span>;
 }
 

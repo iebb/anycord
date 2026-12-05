@@ -35,6 +35,8 @@ jobs:
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
           Anycord maps Telegram forum topics to channels and supports independent voice and video calls through LiveKit.
 
+          - The desktop window uses Discord’s dark theme, an integrated title bar with native window controls, and server and channel navigation history. Telegram photos and link previews appear in chat.
+          - Official native builds include Telegram application defaults. Sign in using your phone or a QR code, or select **Use my own API credentials**.
           - Calls use Opus, echo cancellation, noise suppression, and adaptive camera video. Join from the channel header and turn on the microphone or camera as needed.
           - Desktop clients can connect directly to Telegram through their embedded loopback server. Run with `--direct` to select it when a hosted server is configured.
           - Apple silicon and Intel Mac apps are signed on macOS, extracted from the final ZIP and launch-tested on matching hardware. For an ad-hoc build, macOS may ask you to approve the first launch under System Settings → Privacy & Security → Open Anyway.
@@ -61,7 +63,12 @@ jobs:
       - run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - run: npm run desktop:package -- --platform=linux,win32 --arch=x64,arm64
+      - name: Package desktop clients with Telegram defaults
+        env:
+          ANYCORD_REQUIRE_TELEGRAM_CREDENTIALS: '1'
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID || secrets.APP_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH || secrets.APP_HASH }}
+        run: npm run desktop:package -- --platform=linux,win32 --arch=x64,arm64
       - name: Archive portable desktop clients
         working-directory: release
         run: |

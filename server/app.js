@@ -38,6 +38,29 @@ function enforceOrigin(env) {
 
 function installForums(router, requireUser, calls) {
   router.use(requireUser);
+  router.get('/avatars/:id', async (req, res) => {
+    res.type('image/jpeg').send(await req.telegram.forum.avatar(req.params.id));
+  });
+  router.get('/library/:kind', async (req, res) => {
+    const { kind } = req.params;
+    const docs = await req.telegram.forum.mediaLibrary(kind);
+    res.json(docs.map(doc => ({
+      id: String(doc.id), kind, name: doc.attributes.find(a => a instanceof Api.DocumentAttributeSticker)?.alt ||
+        doc.attributes.find(a => a instanceof Api.DocumentAttributeFilename)?.fileName || (kind === 'gifs' ? 'GIF' : 'Sticker'),
+      thumbnail: doc.thumbs?.length ? `/api/library/${kind}/${doc.id}/thumbnail` : undefined,
+    })));
+  });
+  async function thumbnail(client, doc, res) {
+    const size = doc?.thumbs?.find(item => item instanceof Api.PhotoSize || item instanceof Api.PhotoCachedSize) || doc?.thumbs?.find(item => item instanceof Api.PhotoStrippedSize);
+    if (!size) throw fail(404, 'Preview unavailable.');
+    const data = await client.downloadMedia(new Api.MessageMediaDocument({ document: doc }), { thumb: size });
+    if (!Buffer.isBuffer(data) || !data.length) throw fail(404, 'Preview unavailable.');
+    res.type(data.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : 'image/jpeg').send(data);
+  }
+  router.get('/library/:kind/:id/thumbnail', async (req, res) => {
+    const { client, forum } = req.telegram;
+    await thumbnail(client, await forum.savedDocument(req.params.kind, req.params.id), res);
+  });
   router.get('/calls', (req, res) => res.json({ available: Boolean(calls) }));
   router.get('/events', (req, res) => {
     const client = req.telegram.client;
@@ -133,6 +156,18 @@ function installForums(router, requireUser, calls) {
   const message = messages + '/:message';
   const checked = async (req) => req.telegram.forum.topic(req.group, req.topicId);
 
+  router.get(group + '/events', async (req, res) => {
+    const { client } = req.telegram;
+    const { fullChat } = await client.invoke(new Api.channels.GetFullChannel({ channel: req.group.entity }));
+    if (!fullChat?.call) return res.json([]);
+    const { call } = await client.invoke(new Api.phone.GetGroupCall({ call: fullChat.call, limit: 1 }));
+    res.json(call?.scheduleDate ? [{ title: call.title || 'Voice chat', date: call.scheduleDate * 1000 }] : []);
+  });
+  router.get(group + '/boosts', async (req, res) => {
+    const { level, boosts } = await req.telegram.client.invoke(new Api.premium.GetBoostsStatus({ peer: req.group.peer }));
+    res.json({ level, boosts });
+  });
+
   router.post(topic + '/call', async (req, res) => {
     res.json(await joinTopicCall(calls, req.telegram, req.group, req.topicId));
   });
@@ -222,6 +257,9 @@ function installForums(router, requireUser, calls) {
     const query = pinned ? '' : asText(req.query.q, 250);
     res.json(await req.telegram.forum.search(req.group, req.topicId, query, pinned));
   });
+  router.get(group + '/search', async (req, res) => {
+    res.json(await req.telegram.forum.search(req.group, undefined, asText(req.query.q, 250)));
+  });
   router.post(topic + '/read', async (req, res) => {
     const id = asInt(req.body?.id);
     const current = await checked(req);
@@ -233,7 +271,10 @@ function installForums(router, requireUser, calls) {
   router.post(messages, upload.single('file'), async (req, res) => {
     const channel = await checked(req);
     if (channel.closed || !req.group.info.canWrite) throw fail(403, 'You cannot post in this channel.');
-    const text = asText(req.body?.text, req.file ? 1024 : 4096, req.file ? 0 : 1);
+    const saved = req.body?.saved;
+    if (saved && (req.file || !['gifs', 'stickers'].includes(saved.kind) || typeof saved.id !== 'string' || !/^-?\d{1,20}$/.test(saved.id))) throw fail(400, 'Invalid media selection.');
+    const attachment = req.file || saved;
+    const text = asText(req.body?.text, attachment ? 1024 : 4096, attachment ? 0 : 1);
     const reply = req.body?.reply ? asInt(req.body.reply) : null;
     const nonce = req.body?.nonce;
     if (nonce !== undefined && (typeof nonce !== 'string' || !/^\d{1,19}$/.test(nonce) || BigInt(nonce) > 9223372036854775807n)) {
@@ -242,7 +283,7 @@ function installForums(router, requireUser, calls) {
     const file = req.file && { name: filename(req.file.originalname), buffer: req.file.buffer };
     if (file && !file.buffer.length) throw fail(400, 'Choose a file that contains data.');
     try {
-      await req.telegram.forum.send(req.group, req.topicId, text, reply, file, nonce);
+      await req.telegram.forum.send(req.group, req.topicId, text, reply, file, nonce, saved);
     } catch (error) {
       if (error.errorMessage !== 'RANDOM_ID_DUPLICATE') throw error;
     }
@@ -290,18 +331,24 @@ function installForums(router, requireUser, calls) {
     const result = await client.invoke(new Api.channels.ExportMessageLink({ channel: req.group.entity, id: current.id, thread: req.topicId !== 1 }));
     res.json({ url: result.link });
   });
+  router.get(message + '/thumbnail', async (req, res) => {
+    const { client, forum } = req.telegram;
+    const current = await forum.getMessage(req.group, req.topicId, req.messageId);
+    await thumbnail(client, current.media?.document, res);
+  });
   router.get(message + '/media', async (req, res) => {
     const { client, forum } = req.telegram;
     const current = await forum.getMessage(req.group, req.topicId, req.messageId);
     const document = current.media?.document;
-    const photo = current.media?.photo;
+    const preview = current.media?.webpage?.photo;
+    const photo = current.media?.photo || preview;
     if (!(document instanceof Api.Document) && !(photo instanceof Api.Photo)) throw fail(404, 'Attachment is unavailable.');
     if (document && Number(document.size) > maxUpload) throw fail(413, 'Open this large file in Telegram.');
-    const content = await client.downloadMedia(current);
+    const content = await client.downloadMedia(preview instanceof Api.Photo ? new Api.MessageMediaPhoto({ photo: preview }) : current);
     if (!Buffer.isBuffer(content) || !content.length) throw fail(404, 'Attachment is unavailable.');
     const name = document?.attributes.find(a => a instanceof Api.DocumentAttributeFilename)?.fileName || 'Photo.jpg';
     const mime = document?.mimeType || 'image/jpeg';
-    if (safeImageTypes.has(mime)) res.type(mime);
+    if (safeImageTypes.has(mime) || ['video/mp4', 'video/webm'].includes(mime)) res.type(mime);
     else res.attachment(filename(name)).type('application/octet-stream');
     res.send(content);
   });

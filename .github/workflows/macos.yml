@@ -19,6 +19,10 @@ on:
         required: false
         type: boolean
     secrets:
+      TELEGRAM_API_ID: { required: false }
+      TELEGRAM_API_HASH: { required: false }
+      APP_ID: { required: false }
+      APP_HASH: { required: false }
       MACOS_CERTIFICATE_P12: { required: false }
       MACOS_CERTIFICATE_PASSWORD: { required: false }
       APPLE_ID: { required: false }
@@ -76,6 +80,10 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: bash scripts/macos-identity.sh
       - name: Package and sign on the target architecture
+        env:
+          ANYCORD_REQUIRE_TELEGRAM_CREDENTIALS: '1'
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID || secrets.APP_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH || secrets.APP_HASH }}
         run: |
           test "$(node -p process.arch)" = "$ARCH"
           npm run desktop:package -- --platform=darwin --arch="$ARCH"

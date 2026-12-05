@@ -1,6 +1,6 @@
 {
   "name": "anycord",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "main": "desktop/main.cjs",
@@ -13,7 +13,7 @@
     "build": "vite build",
     "start": "node --env-file-if-exists=.env server/index.js",
     "desktop": "npm run build && electron .",
-    "desktop:package": "npm run build && node scripts/package-desktop.mjs",
+    "desktop:package": "npm run build && node --env-file-if-exists=.env scripts/package-desktop.mjs",
     "mobile:sync": "npm run mobile:build && cap sync",
     "test": "node --test",
     "check:telegram": "node --env-file-if-exists=.env scripts/check-telegram.mjs",
@@ -22,8 +22,7 @@
     "check:mobile": "node scripts/check-mobile.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.3.0",
-    "@fontsource-variable/space-grotesk": "^5.3.0",
+    "@fontsource-variable/source-sans-3": "^5.3.1",
     "big-integer": "^1.6.52",
     "express": "^5.3.0",
     "livekit-client": "2.26.2",
@@ -41,6 +40,7 @@
     "@capacitor/core": "^8.6.3",
     "@capacitor/ios": "^8.6.3",
     "@capawesome/capacitor-nodejs": "0.3.1",
+    "@electron/asar": "4.3.4",
     "@electron/packager": "^19.1.1",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^40.10.6",

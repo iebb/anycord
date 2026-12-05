@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, shell } = require('electron');
+const { app, BrowserWindow, dialog, nativeTheme, shell } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { loadEnvFile } = require('node:process');
@@ -18,12 +18,17 @@ function hostedUrl(value) {
 }
 
 function openWindow() {
+  nativeTheme.themeSource = 'dark';
   window = new BrowserWindow({
     width: 1360,
     height: 855,
     minWidth: 390,
     minHeight: 445,
-    backgroundColor: '#161819',
+    backgroundColor: '#121214',
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin'
+      ? { trafficLightPosition: { x: 8, y: 9 } }
+      : { titleBarOverlay: { color: '#121214', symbolColor: '#b5b5bd', height: 32 } }),
     autoHideMenuBar: true,
     title: 'Anycord',
     icon: path.join(root, 'dist', 'icon-192.png'),
@@ -76,9 +81,11 @@ else {
     }
     else {
       const { startServer } = await import(pathToFileURL(path.join(root, 'server', 'index.js')).href);
+      const override = process.env.TELEGRAM_API_ID || process.env.APP_ID || process.env.TELEGRAM_API_HASH || process.env.APP_HASH;
+      const defaults = app.isPackaged && !override ? require('./telegram-defaults.json') : {};
       // Local clients always bind to loopback. The OS selects an available port.
       local = await startServer({
-        env: { ...process.env, APP_ORIGIN: '', TRUST_PROXY: '' },
+        env: { ...process.env, ...defaults, APP_ORIGIN: '', TRUST_PROXY: '' },
         host: '127.0.0.1',
         port: 0,
       });

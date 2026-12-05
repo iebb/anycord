@@ -1,10 +1,12 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import '@fontsource-variable/inter';
-import '@fontsource-variable/space-grotesk';
+import '@fontsource-variable/source-sans-3';
 import './style.css';
 import { App } from './App.jsx';
 
+if (/Electron\//.test(navigator.userAgent)) {
+  document.documentElement.classList.add('desktop-window', /Macintosh/.test(navigator.userAgent) ? 'desktop-mac' : 'desktop-overlay');
+}
 createRoot(document.getElementById('root')).render(<App />);
 
 if (import.meta.env.PROD && import.meta.env.MODE !== 'mobile' && 'serviceWorker' in navigator && !navigator.userAgent.includes('Electron')) {

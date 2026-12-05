@@ -1,6 +1,6 @@
 # Anycord
 
-Anycord is a web, desktop, and mobile client for Telegram communities. A Telegram forum group appears as a server, and each topic appears as a text channel. Messages and membership use the signed-in user's Telegram account. The interface uses an original design with familiar server, channel, and member navigation.
+Anycord is a web, desktop, and mobile client for Telegram communities. A Telegram forum group appears as a server, and each topic appears as a text channel. Messages and membership use the signed-in user's Telegram account. The interface follows Discord’s dark desktop layout, with a single title bar, a server rail, forum topics in the channel sidebar, and a member list.
 
 ## Run the web server
 
@@ -23,7 +23,7 @@ QR sign-in uses **Settings → Devices → Link Desktop Device** in an existing 
 
 ## Desktop
 
-Run `npm run desktop` to open the Electron app from source. By default the app runs its own loopback server and connects directly to Telegram from your computer. Enter your personal API credentials in the sign-in form or configure a default through the environment. To use a shared Anycord server, set `ANYCORD_SERVER_URL` to its HTTPS origin before launching. Use `--direct` on the packaged executable, or `npm run desktop -- --direct` from source, to select the embedded server even when a shared server is configured.
+Run `npm run desktop` to open the Electron app from source. By default the app runs its own loopback server and connects directly to Telegram from your computer. Official GitHub desktop and mobile builds include Telegram application defaults. Open **Use my own API credentials** on the sign-in form to override them. To use a shared Anycord server, set `ANYCORD_SERVER_URL` to its HTTPS origin before launching. Use `--direct` on the packaged executable, or `npm run desktop -- --direct` from source, to select the embedded server even when a shared server is configured.
 
 Direct mode can join calls when its embedded server has credentials for the same LiveKit project as the other participants. Hosted mode uses the shared server's LiveKit configuration.
 
@@ -76,22 +76,24 @@ Discord uses WebRTC and server-side forwarding for group calls, and offers Krisp
 | Text channels, read state, channel management | Forum topics, including the General topic. Unreads and temporary or indefinite channel mutes sync to Telegram. Create, rename, close, and delete use Telegram permissions. |
 | Message history and text chat | Topic history and Telegram messages, with send, edit, delete, channel references, and direct message replies inside a channel. |
 | Reactions, attachments, pins, links | Telegram reactions, files, pinned messages, and message permalinks. In-client attachment transfers are capped at 20 MB. Telegram controls available reactions and editing rights. |
-| Message search, member list, Quick Switcher | Channel-scoped Telegram search and searchable, paginated member lists. Ctrl+K or Command+K switches servers or channels in the current server. |
+| Message search, member list, Quick Switcher | Search across a server or limit results to one channel. Open Members for the searchable directory. Ctrl+K or Command+K switches servers or channels. The title bar provides back and forward navigation. |
 | Channel categories and overrides | Telegram forum topics are flat. Category nesting and Discord's per-channel role overrides are outside the current client. |
 | Roles, moderation, and audit logs | Telegram owners and admins govern member timeouts, kicks, bans, and unbans. The Audit Log displays recent Telegram server activity. Custom Discord-style roles are outside the current client. |
 | Voice channels and video | Anycord calls are attached to Telegram topics. A separate LiveKit server forwards the media. Screen sharing and stages remain open. |
 | Nested threads and forum posts | A Telegram topic already uses a thread root. Anycord supports replies inside each channel. Nested Discord-style threads are outside the current client. |
 | DMs, ordinary group chats, announcement broadcasts | Deferred. Anycord lists Telegram forum groups. |
-| Friends, account switching, notifications, emojis and stickers | Member presence and common emoji reactions are available. Friends lists, multiple active accounts, push notifications, and custom server emoji and sticker management are outside the current client. |
-| Bots, slash commands, webhooks, integrations, and subscriptions | Telegram bots can participate at the protocol level. Discord application integrations, Nitro, boosts, and server subscriptions are outside the current client. |
+| Friends, account switching, notifications, emojis and stickers | Member presence, emoji reactions, saved Telegram GIFs, and recent Telegram stickers are available. Friends lists, multiple active accounts, push notifications, and custom server emoji and sticker management are outside the current client. |
+| Bots, slash commands, webhooks, integrations, and subscriptions | Telegram bots can participate at the protocol level. The Server Boosts panel shows Telegram’s boost count and level. Discord application integrations, Nitro, and paid subscriptions are outside the current client. |
 
 The chat and membership data come from Telegram. Demo data are stored in the client and demo attachments last for the current page session.
+
+The demo uses Microsoft's MIT-licensed [Fluent Emoji artwork](https://github.com/microsoft/fluentui-emoji). The interface uses a locally installed gg sans font when available and bundles the open-source Source Sans 3 fallback.
 
 ## Checks
 
 `npm test` checks topic isolation, moderation permissions, and QR and phone login session handling with a simulated Telegram client. `npm run build` checks the production frontend. The demo supports messaging, channel management, member moderation, and mobile navigation without a Telegram account.
 
-GitHub Actions runs tests and builds the frontend. To enable the live Telegram check on `main`, set the Actions repository secrets `APP_ID` and `TELEGRAM_API_HASH`. The workflow also accepts `TELEGRAM_API_ID` for the ID and `APP_HASH` for the hash. The check requests a QR token from Telegram and ends the sign-in attempt without scanning it. Run the same check locally with `npm run check:telegram`.
+GitHub Actions runs tests and builds the frontend. Set the Actions repository secrets `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` (aliases `APP_ID` and `APP_HASH`). Official native builds validate and bundle the pair in the embedded backend. Anyone with a native package can extract its application defaults. Web deployments read the pair from the server environment. Pull requests can build and test with personal credentials or fixtures. The check requests a QR token from Telegram and ends the sign-in attempt without scanning it. Run the same check locally with `npm run check:telegram`.
 
 The call smoke test uses two Chromium clients and a local development LiveKit server, with simulated Telegram accounts. See the CI workflow for the server command. Run the local check with `npm run check:calls` after building and starting the development media server.
 

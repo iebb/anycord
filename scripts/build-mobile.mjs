@@ -1,7 +1,9 @@
 import { build } from 'esbuild';
 import { build as buildWeb } from 'vite';
 import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { telegramDefaults } from '../server/credentials.js';
 
+const defaults = telegramDefaults(process.env);
 const hosted = process.env.ANYCORD_SERVER_URL;
 if (hosted) {
   const { connectionSettings } = await import('../mobile/connection.js');
@@ -24,7 +26,6 @@ await copyFile('mobile/index.html', root + '/index.html');
 await writeFile(root + '/nodejs/package.json', JSON.stringify({ main: 'runtime.mjs' }));
 // Only native distribution bundles include the defaults supplied by the builder.
 await writeFile(root + '/nodejs/defaults.json', JSON.stringify({
-  TELEGRAM_API_ID: process.env.TELEGRAM_API_ID || process.env.APP_ID || '',
-  TELEGRAM_API_HASH: process.env.TELEGRAM_API_HASH || process.env.APP_HASH || '',
+  ...defaults,
   ANYCORD_SERVER_URL: hosted || '',
 }));
