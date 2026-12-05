@@ -16,6 +16,10 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    packaging {
+        // Compress all three runtime ABIs in the universal download. Android extracts its own ABI at install time.
+        jniLibs.useLegacyPackaging = true
+    }
     buildTypes {
         release {
             minifyEnabled false

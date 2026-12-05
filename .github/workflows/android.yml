@@ -61,13 +61,22 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Launch the installed app on Android
         if: github.event_name != 'pull_request'
+        env:
+          CHECK_TELEGRAM_QR: ${{ (secrets.TELEGRAM_API_ID || secrets.APP_ID) != '' && (secrets.TELEGRAM_API_HASH || secrets.APP_HASH) != '' }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash scripts/check-android.sh
+          script: python3 scripts/check-android.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: failure()
+        with:
+          name: Android-startup
+          path: ${{ runner.temp }}/android-startup.png
+          if-no-files-found: ignore
+          retention-days: 3
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: inputs.upload_apk
         with:
