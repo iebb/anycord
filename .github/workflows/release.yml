@@ -38,7 +38,7 @@ jobs:
           - Calls use Opus, echo cancellation, noise suppression, and adaptive camera video. Join from the channel header and turn on the microphone or camera as needed.
           - Desktop clients can connect directly to Telegram through their embedded loopback server. Run with `--direct` to select it when a hosted server is configured.
           - Apple silicon and Intel Mac apps are signed on macOS, extracted from the final ZIP and launch-tested on matching hardware. For an ad-hoc build, macOS may ask you to approve the first launch under System Settings → Privacy & Security → Open Anyway.
-          - The Android debug APK and iOS simulator app connect to Telegram directly on the device by default. Open Connection settings to use SOCKS5, MTProxy, or a hosted HTTPS Anycord server. The simulator build requires Xcode on a Mac.
+          - The Android debug APK and iOS simulator app connect to Telegram directly on the device by default. Open Connection settings to use SOCKS5, MTProxy, or a hosted HTTPS Anycord server. The simulator build runs on Apple silicon Macs. The physical iPhone Xcode archive requires signing with your Apple team.
           - Live calls require a configured LiveKit server. See the README for signaling, firewall, and TURN setup.
           NOTES
           gh release create "$TAG" --verify-tag --draft --title "Anycord $TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
@@ -127,9 +127,9 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
-          gh release upload "$TAG" --clobber release-assets/Anycord-darwin-*.zip release-assets/Anycord-Android.apk release-assets/Anycord-ios-simulator.zip
+          gh release upload "$TAG" --clobber release-assets/Anycord-darwin-*.zip release-assets/Anycord-Android.apk release-assets/Anycord-ios-simulator.zip release-assets/Anycord-ios-device.xcarchive.zip
           gh release view "$TAG" --json assets --jq '.assets[] | select(.size > 0) | .name' > "$RUNNER_TEMP/release-assets"
-          for asset in Anycord-{darwin,linux,win32}-{arm64,x64}.zip Anycord-Android.apk Anycord-ios-simulator.zip; do
+          for asset in Anycord-{darwin,linux,win32}-{arm64,x64}.zip Anycord-Android.apk Anycord-ios-simulator.zip Anycord-ios-device.xcarchive.zip; do
             grep -Fxq "$asset" "$RUNNER_TEMP/release-assets"
           done
           gh release edit "$TAG" --draft=false

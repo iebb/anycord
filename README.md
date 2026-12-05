@@ -44,7 +44,7 @@ npx cap open ios
 
 The native build accepts `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from the environment or ignored `.env` as its sign-in defaults. These defaults can be recovered from a distributed client. Set `ANYCORD_SERVER_URL` when building to preselect your own hosted server on first launch. Users can change it on the device.
 
-The release includes an Android debug APK and an Apple silicon iOS simulator app. Android builds use JDK 21, the Android SDK, NDK 27.0.12077973 and CMake 3.22.1. Run `./gradlew assembleDebug` in `android/` after syncing. For a physical iPhone, open the project in Xcode and sign with your Apple team. You can also install the web client from a hosted HTTPS server using your mobile browser.
+The release includes an Android debug APK, an Apple silicon iOS simulator app, and a physical iPhone Xcode archive. Unzip the device archive and open it in Xcode Organizer to sign and distribute it with your Apple team. Android builds use JDK 21, the Android SDK, NDK 27.0.12077973 and CMake 3.22.1. Run `./gradlew assembleDebug` in `android/` after syncing. To build the iPhone client from source, open the project in Xcode and select your signing team. You can also install the web client from a hosted HTTPS server using your mobile browser.
 
 ## Voice and video
 

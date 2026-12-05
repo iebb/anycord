@@ -100,11 +100,23 @@ jobs:
             done
           fi
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Anycord-ios-simulator.zip"
+      - name: Archive the physical iPhone client for signing in Xcode
+        run: |
+          archive="$RUNNER_TEMP/Anycord.xcarchive"
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$archive" \
+            -derivedDataPath "$RUNNER_TEMP/AnycordDerived" CODE_SIGNING_ALLOWED=NO archive
+          app="$archive/Products/Applications/App.app"
+          test "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$app/Info.plist")" = iPhoneOS
+          lipo -verify_arch arm64 "$app/App"
+          lipo -verify_arch arm64 "$app/Frameworks/NodeMobile.framework/NodeMobile"
+          ditto -c -k --keepParent "$archive" "$RUNNER_TEMP/Anycord-ios-device.xcarchive.zip"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: Anycord-iOS-simulator
           path: |
             ${{ runner.temp }}/Anycord-ios-simulator.zip
+            ${{ runner.temp }}/Anycord-ios-device.xcarchive.zip
             ${{ runner.temp }}/Anycord-ios-screenshot.png
           if-no-files-found: error
           retention-days: 14
