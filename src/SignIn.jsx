@@ -124,7 +124,7 @@ export function SignIn({ status, offline, expired, connection, openConnection, o
             <button className="auth-primary" disabled={!status} onClick={() => setMethod('phone')}>{status ? 'Log In' : 'Connecting…'}</button>
             <button className="auth-secondary" disabled={!status} onClick={() => setMethod('qr')}>Use QR code</button>
           </>}
-          {openConnection && <button className="welcome-connection" aria-label="Connection settings" onClick={openConnection}>
+          {openConnection && <button className="welcome-connection" aria-label={connection ? "Connection settings, " + connection : "Connection settings"} onClick={openConnection}>
             <Settings2 size={15} /><span>{connection || 'Connection settings'}</span><ChevronRight size={14} /></button>}
         </div>
       </main>}
