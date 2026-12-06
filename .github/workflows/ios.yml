@@ -75,10 +75,10 @@ jobs:
             [.runtimes[] | select(.isAvailable and (.identifier | contains(".iOS-")))]
             | sort_by(.version | split(".") | map(tonumber)) | reverse
             | first(.[] | $devices[.identifier][]?
-              | select(.isAvailable and (.name | startswith("iPhone"))) | .udid) // empty
+              | select(.isAvailable and (.name | test("^iPhone [0-9]"))) | .udid) // empty
           ')
           if [ -z "$device" ]; then
-            echo "::error::No iPhone simulator is available."
+            echo "::error::No standard iPhone simulator is available for the single-display launch check."
             exit 1
           fi
           xcrun simctl bootstatus "$device" -b
