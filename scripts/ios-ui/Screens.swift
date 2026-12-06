@@ -18,11 +18,9 @@ final class Screens: XCTestCase {
         }
         _ = app.textFields.firstMatch.waitForExistence(timeout: 6)
         let image = XCUIScreen.main.screenshot()
-        let attachment = XCTAttachment(screenshot: image)
+        let attachment = XCTAttachment(data: image.pngRepresentation, uniformTypeIdentifier: "public.png")
         attachment.name = "Anycord-login"
         attachment.lifetime = .keepAlways
         add(attachment)
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        try image.pngRepresentation.write(to: documents.appendingPathComponent("Anycord-login.png"))
     }
 }

@@ -46,9 +46,10 @@ command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen generate --spec "$harness/project.yml" --project "$harness"
 xcodebuild test -project "$harness/AnycordScreenCheck.xcodeproj" -scheme AnycordScreenCheck \
   -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO \
-  -derivedDataPath "$dir/Derived" CODE_SIGN_IDENTITY=-
-container=$(xcrun simctl get_app_container "$udid" chat.anycord.qa.screens.xctrunner data)
-cp "$container/Documents/Anycord-login.png" "$dir/login.png"
+  -derivedDataPath "$dir/Derived" -resultBundlePath "$dir/ScreenCheck.xcresult" CODE_SIGN_IDENTITY=-
+xcrun xcresulttool export attachments --path "$dir/ScreenCheck.xcresult" --output-path "$dir/attachments"
+filename=$(jq -er 'first(.. | objects | select((.suggestedHumanReadableName // "") | startswith("Anycord-login")) | .exportedFileName)' "$dir/attachments/manifest.json")
+cp "$dir/attachments/$filename" "$dir/login.png"
 tesseract "$dir/login.png" "$dir/login" -l eng --psm 11 2>/dev/null
 grep -Fqi 'Welcome back' "$dir/login.txt"
 grep -Fqi 'Phone number' "$dir/login.txt"
