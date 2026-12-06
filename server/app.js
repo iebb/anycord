@@ -6,7 +6,7 @@ import { Api } from 'teleproto';
 import { Raw } from 'teleproto/events';
 import { installAuth } from './auth.js';
 import { callSettings, joinTopicCall } from './calls.js';
-import { fail, randomId } from './telegram.js';
+import { fail, groupId, isGroupChat, randomId } from './telegram.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const maxUpload = 20 * 1024 * 1024;
@@ -38,6 +38,30 @@ function enforceOrigin(env) {
 
 function installForums(router, requireUser, calls) {
   router.use(requireUser);
+  router.get('/account/profile', async (req, res) => res.json(await req.telegram.forum.account()));
+  router.patch('/account/profile', async (req, res) => {
+    const fields = {};
+    if (req.body?.firstName !== undefined) fields.firstName = asText(req.body.firstName, 64);
+    if (req.body?.lastName !== undefined) fields.lastName = asText(req.body.lastName, 64, 0);
+    if (req.body?.about !== undefined) fields.about = asText(req.body.about, 140, 0);
+    if (!Object.keys(fields).length) throw fail(400, 'Choose a profile field to update.');
+    const profile = await req.telegram.forum.updateAccount(fields);
+    req.telegram.user = profile;
+    res.json(profile);
+  });
+  router.put('/account/username', async (req, res) => {
+    if (typeof req.body?.username !== 'string') throw fail(400, 'Enter a username or leave it blank to remove it.');
+    const profile = await req.telegram.forum.updateUsername(asText(req.body?.username, 32, 0));
+    req.telegram.user = profile;
+    res.json(profile);
+  });
+  const avatarUpload = multer({ storage: multer.memoryStorage(), limits: { files: 1, fields: 0, fileSize: 4 * 1024 * 1024 } });
+  router.post('/account/avatar', avatarUpload.single('avatar'), async (req, res) => {
+    if (!req.file) throw fail(400, 'Choose a JPEG or PNG image.');
+    const profile = await req.telegram.forum.updateAvatar(req.file.buffer);
+    req.telegram.user = profile;
+    res.json(profile);
+  });
   router.get('/avatars/:id', async (req, res) => {
     res.type('image/jpeg').send(await req.telegram.forum.avatar(req.params.id));
   });
@@ -103,17 +127,17 @@ function installForums(router, requireUser, calls) {
     if (privateInvite) {
       const hash = privateInvite[1];
       const preview = await client.invoke(new Api.messages.CheckChatInvite({ hash }));
-      if (preview.chat && (!(preview.chat instanceof Api.Channel) || !preview.chat.forum)) {
-        throw fail(400, 'This invite does not point to a server with channels.');
+      if (preview.chat && !isGroupChat(preview.chat)) {
+        throw fail(400, 'This invite does not point to a group.');
       }
       if (preview instanceof Api.ChatInviteAlready) entity = preview.chat;
       else {
-        if (preview instanceof Api.ChatInvite && (!preview.megagroup || preview.broadcast)) {
-          throw fail(400, 'This invite does not point to a server with channels.');
+        if (preview instanceof Api.ChatInvite && (preview.broadcast || (preview.channel && !preview.megagroup))) {
+          throw fail(400, 'This invite does not point to a group.');
         }
         try {
           const result = await client.invoke(new Api.messages.ImportChatInvite({ hash }));
-          entity = result.chats?.find(chat => chat instanceof Api.Channel && chat.forum);
+          entity = result.chats?.find(isGroupChat);
         } catch (error) {
           if (error.errorMessage === 'INVITE_REQUEST_SENT') return res.status(202).json({ pending: true });
           throw error;
@@ -121,8 +145,8 @@ function installForums(router, requireUser, calls) {
       }
     } else if (username) {
       const result = await client.invoke(new Api.contacts.ResolveUsername({ username: username[1] }));
-      entity = result.chats.find(chat => chat instanceof Api.Channel && chat.megagroup && chat.forum);
-      if (!entity) throw fail(400, 'This link does not point to a server with channels.');
+      entity = result.chats.find(isGroupChat);
+      if (!entity) throw fail(400, 'This link does not point to a group.');
       if (entity.left) {
         try {
           await client.invoke(new Api.channels.JoinChannel({ channel: entity }));
@@ -133,11 +157,11 @@ function installForums(router, requireUser, calls) {
       }
     } else throw fail(400, 'Enter a Telegram invite link or public @username.');
     forum.groupsAt = 0;
-    res.json({ id: entity ? String(entity.id) : null });
+    res.json({ id: entity ? groupId(entity) : null });
   });
 
   router.param('group', async (req, res, next, id) => {
-    if (!/^\d{1,20}$/.test(id)) throw fail(400, 'Invalid server identifier.');
+    if (!/^(?:chat-)?\d{1,20}$/.test(id)) throw fail(400, 'Invalid group identifier.');
     req.group = await req.telegram.forum.group(id);
     next();
   });
@@ -157,6 +181,7 @@ function installForums(router, requireUser, calls) {
   const checked = async (req) => req.telegram.forum.topic(req.group, req.topicId);
 
   router.get(group + '/events', async (req, res) => {
+    if (req.group.info.kind === 'group') throw fail(404, 'Events are unavailable for this group.');
     const { client } = req.telegram;
     const { fullChat } = await client.invoke(new Api.channels.GetFullChannel({ channel: req.group.entity }));
     if (!fullChat?.call) return res.json([]);
@@ -164,6 +189,7 @@ function installForums(router, requireUser, calls) {
     res.json(call?.scheduleDate ? [{ title: call.title || 'Voice chat', date: call.scheduleDate * 1000 }] : []);
   });
   router.get(group + '/boosts', async (req, res) => {
+    if (req.group.info.kind === 'group') throw fail(404, 'Boosts are unavailable for this group.');
     const { level, boosts } = await req.telegram.client.invoke(new Api.premium.GetBoostsStatus({ peer: req.group.peer }));
     res.json({ level, boosts });
   });
@@ -175,7 +201,9 @@ function installForums(router, requireUser, calls) {
   router.post(group + '/leave', async (req, res) => {
     if (!req.group.info.canLeave) throw fail(403, 'The owner must transfer ownership before leaving.');
     const { client, forum } = req.telegram;
-    await client.invoke(new Api.channels.LeaveChannel({ channel: req.group.entity }));
+    await client.invoke(req.group.entity instanceof Api.Chat
+      ? new Api.messages.DeleteChatUser({ chatId: req.group.entity.id, userId: new Api.InputUserSelf() })
+      : new Api.channels.LeaveChannel({ channel: req.group.entity }));
     forum.groups.delete(req.group.info.id);
     forum.groupsAt = 0;
     res.status(204).end();
@@ -263,7 +291,11 @@ function installForums(router, requireUser, calls) {
   router.post(topic + '/read', async (req, res) => {
     const id = asInt(req.body?.id);
     const current = await checked(req);
-    if (id > (current.readInboxMaxId || 0) && current.unreadCount > 0) {
+    if (req.group.info.kind === 'group') {
+      await req.telegram.client.invoke(req.group.entity instanceof Api.Chat
+        ? new Api.messages.ReadHistory({ peer: req.group.peer, maxId: id })
+        : new Api.channels.ReadHistory({ channel: req.group.entity, maxId: id }));
+    } else if (id > (current.readInboxMaxId || 0) && current.unreadCount > 0) {
       await req.telegram.client.invoke(new Api.messages.ReadDiscussion({ peer: req.group.peer, msgId: req.topicId, readMaxId: id }));
     }
     res.status(204).end();
@@ -303,7 +335,8 @@ function installForums(router, requireUser, calls) {
     const { client, forum } = req.telegram;
     const current = await forum.getMessage(req.group, req.topicId, req.messageId);
     if (!current.out && !req.group.info.canDelete) throw fail(403, 'You cannot delete this message.');
-    await client.invoke(new Api.channels.DeleteMessages({ channel: req.group.entity, id: [current.id] }));
+    await client.invoke(req.group.entity instanceof Api.Chat ? new Api.messages.DeleteMessages({ id: [current.id], revoke: true }) :
+      new Api.channels.DeleteMessages({ channel: req.group.entity, id: [current.id] }));
     res.status(204).end();
   });
   router.post(message + '/react', async (req, res) => {
@@ -326,6 +359,7 @@ function installForums(router, requireUser, calls) {
     res.json(await forum.getMessage(req.group, req.topicId, current.id, true));
   });
   router.get(message + '/link', async (req, res) => {
+    if (!req.group.info.canLink) throw fail(400, 'Telegram message links are unavailable in basic groups.');
     const { client, forum } = req.telegram;
     const current = await forum.getMessage(req.group, req.topicId, req.messageId);
     const result = await client.invoke(new Api.channels.ExportMessageLink({ channel: req.group.entity, id: current.id, thread: req.topicId !== 1 }));
@@ -402,7 +436,10 @@ export async function startServer({
     let status = error.status || 502;
     let message = error.status && error.status < 500 ? error.message : 'The server could not complete that request.';
     if (error.status === 503) message = error.message;
-    if (error.code === 'LIMIT_FILE_SIZE') { status = 413; message = 'Choose a file under 20 MB.'; }
+    if (error.code === 'LIMIT_FILE_SIZE') { status = 413; message = req.path.endsWith('/account/avatar') ? 'Choose an image up to 4 MB.' : 'Choose a file under 20 MB.'; }
+    if (reason === 'ABOUT_TOO_LONG') { status = 400; message = 'Your bio exceeds the limit for your Telegram account.'; }
+    if (reason === 'FIRSTNAME_INVALID') { status = 400; message = 'Enter a valid first name.'; }
+    if (['USERNAME_INVALID', 'USERNAME_PURCHASE_AVAILABLE'].includes(reason)) { status = 400; message = 'That username is unavailable.'; }
     if (reason.includes('AUTH_KEY') || reason === 'SESSION_REVOKED') {
       if (req.telegram) auth.expire(req, res);
       status = 401; message = 'Your Telegram session expired. Sign in again.';

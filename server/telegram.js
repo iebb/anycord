@@ -29,13 +29,19 @@ export function threadReply(topicId, replyId) {
   if (topicId !== 1) return new Api.InputReplyToMessage({ replyToMsgId: topicId });
 }
 
+export const isGroupChat = entity => entity instanceof Api.Chat ||
+  (entity instanceof Api.Channel && entity.megagroup && !entity.broadcast);
+export const groupId = entity => entity instanceof Api.Chat ? 'chat-' + entity.id : String(entity.id);
+
 const forumInfo = (entity) => ({
-  id: String(entity.id), name: entity.title, username: entity.username || '',
-  canManage: Boolean(entity.creator || entity.adminRights?.manageTopics),
+  id: groupId(entity), name: entity.title, username: entity.username || '',
+  kind: entity.forum ? 'forum' : 'group',
+  canLink: !(entity instanceof Api.Chat),
+  canManage: Boolean(entity.forum && (entity.creator || entity.adminRights?.manageTopics)),
   canPin: Boolean(entity.creator || entity.adminRights?.pinMessages),
   canDelete: Boolean(entity.creator || entity.adminRights?.deleteMessages),
-  canModerate: Boolean(entity.creator || entity.adminRights?.banUsers),
-  canViewAudit: Boolean(entity.creator || entity.adminRights),
+  canModerate: entity instanceof Api.Channel && Boolean(entity.creator || entity.adminRights?.banUsers),
+  canViewAudit: entity instanceof Api.Channel && Boolean(entity.creator || entity.adminRights),
   canInvite: Boolean(entity.creator || entity.adminRights?.inviteUsers),
   canLeave: !entity.creator,
   canWrite: !entity.bannedRights?.sendMessages &&
@@ -139,6 +145,7 @@ export class TelegramForum {
   constructor(client) {
     this.client = client;
     this.groups = new Map();
+    this.chatActivity = new Map();
     this.groupsAt = 0;
     this.photos = new Map();
     this.savedMedia = new Map();
@@ -155,6 +162,38 @@ export class TelegramForum {
 
   profile(entity) {
     return this.withPhoto(entity, person(entity));
+  }
+
+  async account() {
+    const result = await this.client.invoke(new Api.users.GetFullUser({ id: new Api.InputUserSelf() }));
+    const me = result.users.find(user => String(user.id) === String(result.fullUser.id));
+    if (!me) throw fail(502, 'Telegram could not load your profile.');
+    return { ...this.profile(me), firstName: me.firstName || '', lastName: me.lastName || '',
+      about: result.fullUser.about || '', aboutLimit: me.premium ? 140 : 70 };
+  }
+
+  async updateAccount(fields) {
+    await this.client.invoke(new Api.account.UpdateProfile(fields));
+    return this.account();
+  }
+
+  async updateUsername(username) {
+    if (username && !/^[a-z][a-z0-9_]{3,30}[a-z0-9]$/i.test(username)) throw fail(400, 'Use 5–32 letters, numbers, or underscores and start with a letter.');
+    try { await this.client.invoke(new Api.account.UpdateUsername({ username })); }
+    catch (error) {
+      if (error.errorMessage === 'USERNAME_OCCUPIED') throw fail(409, 'That username is already in use.');
+      if (error.errorMessage !== 'USERNAME_NOT_MODIFIED') throw error;
+    }
+    return this.account();
+  }
+
+  async updateAvatar(buffer) {
+    const type = uploadMime(buffer);
+    if (!['image/jpeg', 'image/png'].includes(type)) throw fail(400, 'Choose a JPEG or PNG image.');
+    const image = new CustomFile(type === 'image/jpeg' ? 'avatar.jpg' : 'avatar.png', buffer.length, '', buffer);
+    const file = await this.client.uploadFile({ file: image, workers: 1 });
+    await this.client.invoke(new Api.photos.UploadProfilePhoto({ file }));
+    return this.account();
   }
 
   async avatar(id) {
@@ -183,33 +222,50 @@ export class TelegramForum {
     return doc;
   }
 
-  async forums(force = false) {
-    if (!force && this.groupsAt + 60_000 > Date.now()) return [...this.groups.values()].map(entity => this.withPhoto(entity, forumInfo(entity)));
+  async discover(force = false) {
+    if (!force && this.groupsAt + 60_000 > Date.now()) return;
     if (!this.discovery) {
       this.discovery = (async () => {
         const groups = new Map();
+        const activity = new Map();
         for await (const dialog of this.client.iterDialogs({})) {
           const entity = dialog.entity;
-          if (entity instanceof Api.Channel && entity.megagroup && entity.forum && !entity.left) {
-            groups.set(String(entity.id), entity);
+          if (isGroupChat(entity) && !entity.left && !entity.deactivated && !entity.migratedTo) {
+            const id = groupId(entity);
+            groups.set(id, entity);
+            if (!entity.forum) activity.set(id, { unread: dialog.unreadCount || 0, mutedUntil: (dialog.dialog?.notifySettings?.muteUntil || 0) * 1000 });
           }
         }
         this.groups = groups;
+        this.chatActivity = activity;
         this.groupsAt = Date.now();
       })().finally(() => { this.discovery = null; });
     }
     await this.discovery;
-    return [...this.groups.values()].map(entity => this.withPhoto(entity, forumInfo(entity)));
+  }
+
+  async forums(force = false) {
+    await this.discover(force);
+    return [...this.groups.values()].map(entity => this.withPhoto(entity, { ...forumInfo(entity), ...this.chatActivity.get(groupId(entity)) }));
   }
 
   async group(id) {
-    await this.forums();
+    await this.discover();
     const entity = this.groups.get(id);
     if (!entity) throw fail(404, 'Server is unavailable.');
     return { entity, info: this.withPhoto(entity, forumInfo(entity)), peer: await this.client.getInputEntity(entity) };
   }
 
   async topics(group) {
+    if (group.info.kind === 'group') {
+      const result = await this.client.invoke(new Api.messages.GetPeerDialogs({
+        peers: [new Api.InputDialogPeer({ peer: group.peer })],
+      }));
+      const dialog = result.dialogs[0];
+      if (!dialog) throw fail(404, 'Group is unavailable.');
+      return [{ id: 1, name: group.info.name, unread: dialog.unreadCount || 0,
+        mutedUntil: (dialog.notifySettings?.muteUntil || 0) * 1000 }];
+    }
     const items = new Map();
     let offset = { offsetDate: 0, offsetId: 0, offsetTopic: 0 };
     while (true) {
@@ -234,6 +290,10 @@ export class TelegramForum {
   }
 
   async topic(group, id) {
+    if (group.info.kind === 'group') {
+      if (id !== 1) throw fail(404, 'Conversation is unavailable.');
+      return { closed: false };
+    }
     const result = await this.client.invoke(new Api.messages.GetForumTopicsByID({ peer: group.peer, topics: [id] }));
     const topic = result.topics.find((item) => item instanceof Api.ForumTopic && item.id === id && !item.hidden);
     if (!topic) throw fail(404, 'Channel is unavailable.');
@@ -245,7 +305,8 @@ export class TelegramForum {
     await this.topic(group, id);
     const muteUntil = duration === null ? 2147483647 : duration ? nowSeconds() + duration : 0;
     const applied = await this.client.invoke(new Api.account.UpdateNotifySettings({
-      peer: new Api.InputNotifyForumTopic({ peer: group.peer, topMsgId: id }),
+      peer: group.info.kind === 'group' ? new Api.InputNotifyPeer({ peer: group.peer }) :
+        new Api.InputNotifyForumTopic({ peer: group.peer, topMsgId: id }),
       settings: new Api.InputPeerNotifySettings({ muteUntil }),
     }));
     if (!applied) throw fail(409, 'Telegram could not update notifications for this channel.');
@@ -257,7 +318,7 @@ export class TelegramForum {
     const names = new Map(visible(result.messages).map(message => [message.id, message.message]));
     return messages.map((message) => {
       const authorId = String(message.fromId?.userId || message.fromId?.channelId || group.info.id);
-      const topicId = topic ?? messageTopic(message);
+      const topicId = group.info.kind === 'group' ? 1 : topic ?? messageTopic(message);
       const mediaBase = `/api/forums/${group.info.id}/topics/${topicId}/messages/${message.id}`;
       const reference = message.replyTo?.replyToMsgId;
       return {
@@ -277,6 +338,11 @@ export class TelegramForum {
 
   async history(group, topic, cursor = 0, limit = 40) {
     const base = { peer: group.peer, offsetId: cursor, offsetDate: 0, addOffset: 0, limit, maxId: 0, minId: 0 };
+    if (group.info.kind === 'group') {
+      const result = await this.client.invoke(new Api.messages.GetHistory(base));
+      const raw = result.messages || [];
+      return { messages: this.format(group, 1, result, visible(raw)).reverse(), cursor: raw.length >= limit ? raw.at(-1).id : null };
+    }
     try {
       const result = await this.client.invoke(new Api.messages.GetReplies({ ...base, msgId: topic }));
       const raw = result.messages || [];
@@ -309,15 +375,20 @@ export class TelegramForum {
 
   async search(group, topic, query, pinned = false) {
     const result = await this.client.invoke(new Api.messages.Search({
-      peer: group.peer, q: query, topMsgId: topic, filter: pinned ? new Api.InputMessagesFilterPinned() : new Api.InputMessagesFilterEmpty(),
+      peer: group.peer, q: query, topMsgId: group.info.kind === 'group' ? undefined : topic, filter: pinned ? new Api.InputMessagesFilterPinned() : new Api.InputMessagesFilterEmpty(),
       minDate: 0, maxDate: 0, offsetId: 0, addOffset: 0, limit: 50, maxId: 0, minId: 0, hash: 0,
     }));
-    return this.format(group, topic, result, visible(result.messages).filter(message => !topic || messageTopic(message) === topic));
+    return this.format(group, topic, result, visible(result.messages).filter(message => group.info.kind === 'group' || !topic || messageTopic(message) === topic));
   }
 
   async getMessage(group, topic, id, formatted = false) {
-    const result = await this.client.invoke(new Api.channels.GetMessages({ channel: group.entity, id: [new Api.InputMessageID({ id })] }));
-    const message = visible(result.messages).find((item) => item.id === id && messageTopic(item) === topic);
+    const ids = [new Api.InputMessageID({ id })];
+    const basic = group.entity instanceof Api.Chat;
+    const result = await this.client.invoke(basic ? new Api.messages.GetMessages({ id: ids }) :
+      new Api.channels.GetMessages({ channel: group.entity, id: ids }));
+    const message = visible(result.messages).find(item => item.id === id &&
+      (!basic || (item.peerId instanceof Api.PeerChat && String(item.peerId.chatId) === String(group.entity.id))) &&
+      (group.info.kind === 'group' ? topic === 1 : messageTopic(item) === topic));
     if (!message) throw fail(404, 'Message is unavailable in this channel.');
     return formatted ? this.format(group, topic, result, [message])[0] : message;
   }
@@ -345,6 +416,18 @@ export class TelegramForum {
 
   async members(group, { banned = false, offset = 0, q = '' } = {}) {
     if (banned && !group.info.canModerate) throw fail(403, 'You need permission to see banned members.');
+    if (group.entity instanceof Api.Chat) {
+      const { fullChat, users } = await this.client.invoke(new Api.messages.GetFullChat({ chatId: group.entity.id }));
+      const entries = fullChat.participants?.participants || [];
+      const participants = new Map(entries.map(member => [participantId(member), member]));
+      const query = q.toLowerCase();
+      const matches = users.filter(user => participants.has(String(user.id))).map(user => {
+        const participant = participants.get(String(user.id));
+        return { ...this.profile(user), role: participant instanceof Api.ChatParticipantCreator ? 'Owner' :
+          participant instanceof Api.ChatParticipantAdmin ? 'Admin' : '' };
+      }).filter(user => !query || (user.name + ' ' + user.username).toLowerCase().includes(query));
+      return { members: matches.slice(offset, offset + 100), count: matches.length, next: offset + 100 < matches.length ? offset + 100 : null };
+    }
     const filter = banned ? new Api.ChannelParticipantsKicked({ q }) :
       q ? new Api.ChannelParticipantsSearch({ q }) : new Api.ChannelParticipantsRecent();
     const result = await this.client.invoke(new Api.channels.GetParticipants({

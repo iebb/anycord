@@ -3,17 +3,11 @@ import { createPortal } from 'react-dom';
 import { HeadphoneOff, Headphones, Mic, MicOff, PhoneOff, Video, VideoOff } from 'lucide-react';
 import { ConnectionState, Room, RoomEvent, Track, VideoPresets } from 'livekit-client';
 import { Avatar, ErrorText, IconButton, Modal } from './ui.jsx';
+import { defaultPreferences } from '../server/preferences.js';
 
 const roomOptions = {
   adaptiveStream: true,
   dynacast: true,
-  audioCaptureDefaults: {
-    channelCount: { ideal: 1 },
-    echoCancellation: true,
-    noiseSuppression: true,
-    autoGainControl: true,
-  },
-  videoCaptureDefaults: { resolution: VideoPresets.h720.resolution, facingMode: 'user' },
   publishDefaults: {
     audioPreset: { maxBitrate: 64_000 },
     forceStereo: false,
@@ -84,7 +78,20 @@ export default function VoiceCall({ api, call, visible, hide, leave, onSessionEr
 
   useEffect(() => {
     let active = true;
-    const room = new Room(roomOptions);
+    const media = call.media || defaultPreferences;
+    const room = new Room({
+      ...roomOptions,
+      ...(media.speaker && 'setSinkId' in HTMLMediaElement.prototype && { audioOutput: { deviceId: media.speaker } }),
+      audioCaptureDefaults: {
+        channelCount: { ideal: 1 }, echoCancellation: media.echoCancellation,
+        noiseSuppression: media.noiseSuppression, autoGainControl: media.autoGainControl,
+        ...(media.microphone && { deviceId: { ideal: media.microphone } }),
+      },
+      videoCaptureDefaults: {
+        resolution: VideoPresets['h' + media.videoQuality].resolution,
+        ...(media.camera ? { deviceId: { ideal: media.camera } } : { facingMode: 'user' }),
+      },
+    });
     currentRoom.current = room;
     const refresh = () => {
       if (!active) return;
@@ -168,7 +175,7 @@ export default function VoiceCall({ api, call, visible, hide, leave, onSessionEr
     </>, dock)}
     {members.filter(member => member.audio).map(member =>
       <Media key={member.id} track={member.audio} label={`Audio from ${member.name}`} muted={deafened} />)}
-    {visible && <Modal title={`Call in #${call.topicName}`} wide close={hide}>
+    {visible && <Modal title={`Call in ${call.regular ? '' : '#'}${call.topicName}`} wide close={hide}>
       <p className="call-state" role="status"><i className={connected ? 'connected' : ''} />{stateLabel}</p>
       <ErrorText>{error}</ErrorText>
       {!!members.length && <div className="call-grid" aria-label="Call participants">

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, nativeTheme, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { loadEnvFile } = require('node:process');
@@ -18,7 +18,6 @@ function hostedUrl(value) {
 }
 
 function openWindow() {
-  nativeTheme.themeSource = 'dark';
   window = new BrowserWindow({
     width: 1360,
     height: 855,
@@ -32,7 +31,7 @@ function openWindow() {
     autoHideMenuBar: true,
     title: 'Anycord',
     icon: path.join(root, 'dist', 'icon-192.png'),
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:anycord' },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:anycord' },
   });
   const external = value => {
     try {
@@ -72,6 +71,21 @@ else {
     window?.focus();
   });
   app.whenReady().then(async () => {
+    const { devicePreferences } = await import(pathToFileURL(path.join(root, 'server', 'device-preferences.js')).href);
+    const settings = devicePreferences(app.getPath('userData'));
+    const handle = (name, run) => ipcMain.handle(name, (event, ...args) => {
+      if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame ||
+          new URL(event.senderFrame.url).origin !== appOrigin) throw new Error('Unknown window.');
+      return run(...args);
+    });
+    handle('preferences:get', () => settings.read());
+    handle('preferences:save', value => settings.write(value));
+    handle('window:theme', theme => {
+      const light = theme === 'light';
+      const color = light ? '#f3f3f5' : theme === 'onyx' ? '#080809' : '#121214';
+      window.setBackgroundColor(color);
+      if (process.platform !== 'darwin') window.setTitleBarOverlay({ color, symbolColor: light ? '#4e5058' : '#b5b5bd' });
+    });
     if (process.platform === 'darwin') app.dock.setIcon(path.join(root, 'dist', 'icon-512.png'));
     if (!app.isPackaged) {
       try { loadEnvFile(path.join(root, '.env')); }

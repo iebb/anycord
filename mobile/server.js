@@ -7,6 +7,7 @@ import { startServer } from '../server/app.js';
 import { createTelegramClient } from '../server/auth.js';
 import { fail } from '../server/telegram.js';
 import { connectionSettings, publicSettings, telegramTransport } from './connection.js';
+import { devicePreferences } from '../server/device-preferences.js';
 
 // Only API traffic goes to the selected server. Keep its cookies and executable web content
 // out of the native WebView, which owns the bridge to the on-device runtime.
@@ -61,6 +62,7 @@ function hostedApi(origin, request = https.request) {
 export async function startMobileServer({ directory, assetsDir, env = {}, defaultServer, makeClient = createTelegramClient, upstreamRequest }) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const configFile = path.join(directory, 'connection.json');
+  const display = devicePreferences(directory);
   let settings = defaultServer ? connectionSettings({ mode: 'hosted', url: defaultServer }) : { mode: 'direct' };
   try { settings = connectionSettings(JSON.parse(await readFile(configFile, 'utf8'))); }
   catch (error) { if (error.code !== 'ENOENT') throw new Error('The saved connection settings could not be read.'); }
@@ -82,6 +84,8 @@ export async function startMobileServer({ directory, assetsDir, env = {}, defaul
       });
     },
     routes(app, resetAuth) {
+      app.get('/api/mobile/preferences', async (req, res) => res.json(await display.read()));
+      app.put('/api/mobile/preferences', express.json({ limit: '4kb' }), async (req, res) => res.json(await display.write(req.body)));
       app.get('/api/mobile/connection', (req, res) => res.json(publicSettings(settings)));
       app.put('/api/mobile/connection', express.json({ limit: '4kb' }), async (req, res) => {
         if (saving) throw fail(409, 'Another connection change is in progress.');

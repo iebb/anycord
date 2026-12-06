@@ -33,9 +33,11 @@ jobs:
             exit 0
           fi
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
-          Anycord maps Telegram forum topics to channels and supports independent voice and video calls through LiveKit.
+          Anycord now opens Telegram groups without topics directly from the left sidebar. Telegram forum topics continue to appear as channels.
 
-          - The desktop window uses Discord’s dark theme, an integrated title bar with native window controls, and server and channel navigation history. Telegram photos and link previews appear in chat.
+          - Edit your Telegram name, username, bio, and avatar in User Settings.
+          - Choose a light, dark, onyx, or system theme. Adjust message density, font size, spacing, previews, timestamp format, and accessibility. Desktop and mobile apps keep preferences across restarts.
+          - Select call devices, resolution, voice processing, and microphone and deafen defaults in Voice & Video.
           - macOS uses Anycord’s blurple icon in Finder and the Dock. Both native builds check the artwork macOS resolves for the extracted app while it runs.
           - Official native builds include Telegram application defaults. Sign in using your phone or a QR code, or select **Use my own API credentials**.
           - Calls use Opus, echo cancellation, noise suppression, and adaptive camera video. Join from the channel header and turn on the microphone or camera as needed.

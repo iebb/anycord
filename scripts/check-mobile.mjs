@@ -43,6 +43,17 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
   await page.goto(entry);
   await page.getByText('Direct to Telegram', { exact: true }).waitFor();
+  const button = name => page.getByRole('button', { name, exact: true });
+  await button('Close dialog').click();
+  await button('Open channels').click();
+  await button('Account settings').click();
+  await button('Appearance').click();
+  const written = page.waitForResponse(res => res.url().endsWith('/api/mobile/preferences') && res.request().method() === 'PUT');
+  await page.getByRole('radio', { name: 'Onyx' }).check();
+  assert.ok((await written).ok());
+  await button('Close settings').click();
+  await page.reload();
+  await page.getByText('Direct to Telegram', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Use QR code' }).click();
   const state = () => page.evaluate(async () => {
     const { configured, stage, error } = await (await fetch('/api/auth/status')).json();
@@ -74,12 +85,13 @@ try {
   await exit;
   await page.goto(await boot());
   await page.getByText('SOCKS5 proxy', { exact: true }).waitFor();
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'onyx');
   // An unreachable hosted server must never lock the user out of the local settings.
   await page.route('**/api/auth/status', () => {});
   await page.reload();
   await page.getByRole('button', { name: 'Connection settings' }).click();
   await page.getByRole('dialog', { name: 'Connection settings' }).waitFor();
-  console.log('Mobile opened direct sign-in, remembered its proxy, and kept connection settings accessible offline.');
+  console.log('Mobile opened direct sign-in and restored the theme and proxy after a native runtime restart.');
 } finally {
   child?.kill();
   await browser?.close();

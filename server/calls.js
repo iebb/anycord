@@ -30,10 +30,16 @@ export async function joinTopicCall(settings, session, group, id) {
 
   let member;
   try {
-    const result = await session.client.invoke(new Api.channels.GetParticipant({
-      channel: group.entity, participant: new Api.InputPeerSelf(),
-    }));
-    member = result.participant;
+    if (group.entity instanceof Api.Chat) {
+      const { fullChat } = await session.client.invoke(new Api.messages.GetFullChat({ chatId: group.entity.id }));
+      const participants = fullChat.participants;
+      member = (participants?.participants || [participants?.selfParticipant]).find(item => item && String(item.userId) === session.user.id);
+    } else {
+      const result = await session.client.invoke(new Api.channels.GetParticipant({
+        channel: group.entity, participant: new Api.InputPeerSelf(),
+      }));
+      member = result.participant;
+    }
   } catch (error) {
     if (error.errorMessage !== 'USER_NOT_PARTICIPANT') throw error;
   }

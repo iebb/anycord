@@ -17,6 +17,14 @@ const topicPath = (group, topic) => `${groupPath(group)}/topics/${topic}`;
 const messagePath = (group, topic, id) => `${topicPath(group, topic)}/messages/${id}`;
 
 export const live = {
+  account: () => request('/account/profile'),
+  updateAccount: fields => request('/account/profile', 'PATCH', fields),
+  updateUsername: username => request('/account/username', 'PUT', { username }),
+  updateAvatar: file => {
+    const body = new FormData();
+    body.append('avatar', file);
+    return request('/account/avatar', 'POST', body);
+  },
   createForum: name => request('/forums', 'POST', { name }),
   joinForum: invite => request('/forums/join', 'POST', { invite }),
   leaveForum: group => request(groupPath(group) + '/leave', 'POST'),

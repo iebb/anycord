@@ -1,4 +1,4 @@
-export const demoUser = { id: 'me', name: 'Jamie Chen', username: 'jamie', color: 'sage', online: true };
+export const demoUser = { id: 'me', name: 'Jamie Chen', firstName: 'Jamie', lastName: 'Chen', about: '', aboutLimit: 70, username: 'jamie', color: 'sage', online: true };
 const members = [
   { id: 'mara', name: 'Mara Quinn', username: 'mara', color: 'sage', online: true, role: 'Owner' },
   { id: 'eli', name: 'Eli Navarro', username: 'eli', color: 'gold', online: true, role: 'Admin' },
@@ -57,6 +57,14 @@ let saved;
 try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch { /* Use sample data. */ }
 const state = saved?.topics && saved?.messages ? saved : { topics, messages: initial, nextId: 1000 };
 state.forums ||= forums;
+if (!state.groupChatsAdded) {
+  const chat = { id: 'studio-friends', name: 'Studio Friends', kind: 'group', color: 'violet', canWrite: true, canPin: true };
+  state.forums = [...state.forums, chat];
+  state.topics[chat.id] = [{ id: 1, name: chat.name }];
+  state.messages[chat.id + '/1'] = [{ id: 900, date: date(10, 20), author: members[2], text: 'Is anyone free for lunch after the walkthrough?' }];
+  state.groupChatsAdded = true;
+}
+if (state.profile) Object.assign(demoUser, state.profile);
 state.moderation ||= {};
 state.audit ||= {};
 const blobs = new Map();
@@ -75,14 +83,33 @@ function log(group, text) {
 }
 
 function show(message) {
-  if (!message.author.avatar && knownMembers.has(message.author.id)) message = { ...message, author: knownMembers.get(message.author.id) };
+  if (message.author.id === demoUser.id || (!message.author.avatar && knownMembers.has(message.author.id))) message = { ...message, author: knownMembers.get(message.author.id) };
   if (!message.attachment?.local) return message;
   return { ...message, attachment: { ...message.attachment, url: blobs.get(message.id) } };
 }
 
+function updateProfile(fields) {
+  Object.assign(demoUser, fields);
+  state.profile = { ...demoUser };
+  persist();
+  return { ...demoUser };
+}
+
 export const demo = {
+  account: async () => ({ ...demoUser }),
+  updateAccount: async fields => updateProfile({ ...fields, name: [fields.firstName, fields.lastName].filter(Boolean).join(' ') }),
+  updateUsername: async username => updateProfile({ username }),
+  updateAvatar: async file => {
+    const avatar = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('The image could not be read.'));
+      reader.readAsDataURL(file);
+    });
+    return updateProfile({ avatar });
+  },
   forums: async () => state.forums.map(group => ({
-    ...group, canModerate: true, canViewAudit: true, canLeave: !group.id.startsWith('demo-'),
+    ...group, canModerate: group.kind !== 'group', canViewAudit: group.kind !== 'group', canLeave: !group.id.startsWith('demo-'),
     avatar: forums.some(item => item.id === group.id) && !group.id.startsWith('demo-') ? '/demo-art/' + group.id + '.png' : undefined,
   })),
   events: async () => [],

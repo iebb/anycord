@@ -6,7 +6,7 @@ on:
       tag:
         description: Published Anycord release
         type: string
-        default: v0.2.2
+        default: v0.3.0
         required: true
       operation:
         description: Check the release or send it to Apple for App Review

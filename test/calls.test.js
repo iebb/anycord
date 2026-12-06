@@ -55,3 +55,21 @@ test('former members cannot join and closed topics issue listen-only tokens', as
   assert.equal(claims.video.canPublish, false);
   assert.equal(claims.video.canSubscribe, true);
 });
+
+test('basic group calls use a separate room and require current chat membership', async () => {
+  const basic = { entity: new Api.Chat({ id: 12 }), info: { id: 'chat-12', kind: 'group', canWrite: true } };
+  let participants = [new Api.ChatParticipant({ userId: 51 })];
+  const client = {
+    user: { id: '51', name: 'Morgan' },
+    client: { async invoke(req) {
+      assert.ok(req instanceof Api.messages.GetFullChat);
+      return { fullChat: { participants: { participants } } };
+    } },
+    forum: { async topic() { return { closed: false }; } },
+  };
+  const grant = await joinTopicCall(callSettings(env), client, basic, 1);
+  const claims = await new TokenVerifier(env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET).verify(grant.token);
+  assert.equal(claims.video.room, 'anycord-chat-12-1');
+  participants = [];
+  await assert.rejects(joinTopicCall(callSettings(env), client, basic, 1), { status: 403 });
+});

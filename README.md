@@ -1,6 +1,6 @@
 # Anycord
 
-Anycord is a web, desktop, and mobile client for Telegram communities. A Telegram forum group appears as a server, and each topic appears as a text channel. Messages and membership use the signed-in user's Telegram account. The interface follows Discord’s dark desktop layout, with a single title bar, a server rail, forum topics in the channel sidebar, and a member list.
+Anycord is a web, desktop, and mobile client for Telegram communities. A Telegram forum group appears as a server, and each topic appears as a text channel. Messages and membership use the signed-in user's Telegram account. Telegram groups without topics open directly from **Group chats** in the left sidebar. The interface uses Discord-style window controls, channel navigation, and a member list.
 
 ## Run the web server
 
@@ -76,7 +76,13 @@ docker compose -f compose.media.yml up -d
 
 For networks that block direct media, use LiveKit Cloud or configure TURN on your self-hosted media server. Browser microphone and camera access requires HTTPS or a loopback address. [LiveKit deployment guide](https://docs.livekit.io/transport/self-hosting/deployment/) · [LiveKit ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/)
 
-Discord uses WebRTC and server-side forwarding for group calls, and offers Krisp noise suppression. Anycord uses Opus with a 64 kbps mono target, discontinuous transmission, redundant audio packets where supported, and device echo cancellation, noise suppression, and automatic gain control. Camera video starts at up to 720p and adjusts to the connection and active tiles. WebRTC encrypts media between clients and LiveKit. [Discord voice architecture](https://discord.com/blog/how-discord-handles-two-and-half-million-concurrent-voice-users-using-webrtc) · [Discord Krisp FAQ](https://support.discord.com/hc/en-us/articles/360040843952-Krisp-FAQ)
+Discord uses WebRTC and server-side forwarding for group calls, and offers Krisp noise suppression. Anycord uses Opus with a 64 kbps mono target, discontinuous transmission, redundant audio packets where supported, and device echo cancellation, noise suppression, and automatic gain control. Camera video defaults to 720p and adjusts to the connection and active tiles. Voice & Video settings also offer 360p and 1080p. WebRTC encrypts media between clients and LiveKit. [Discord voice architecture](https://discord.com/blog/how-discord-handles-two-and-half-million-concurrent-voice-users-using-webrtc) · [Discord Krisp FAQ](https://support.discord.com/hc/en-us/articles/360040843952-Krisp-FAQ)
+
+## User settings
+
+Open the gear beside your account. **My Account** and **Profiles** let you update your Telegram username, name, bio, and avatar. In the demo, edits apply to the sample account.
+
+**Appearance** controls the theme, chat density, font size, message spacing, and group chat sidebar. Choose **Sync with device** to follow your operating system. **Text & Images** controls inline media, link previews, reactions, and the clock format. **Accessibility** controls motion and link underlines. **Voice & Video** sets devices, camera resolution, audio processing, and microphone and deafen defaults for the next call. These preferences are saved on the current device or browser.
 
 ## Discord workflow mapping
 
@@ -89,9 +95,10 @@ Discord uses WebRTC and server-side forwarding for group calls, and offers Krisp
 | Message search, member list, Quick Switcher | Search across a server or limit results to one channel. Open Members for the searchable directory. Ctrl+K or Command+K switches servers or channels. The title bar provides back and forward navigation. |
 | Channel categories and overrides | Telegram forum topics are flat. Category nesting and Discord's per-channel role overrides are outside the current client. |
 | Roles, moderation, and audit logs | Telegram owners and admins govern member timeouts, kicks, bans, and unbans. The Audit Log displays recent Telegram server activity. Custom Discord-style roles are outside the current client. |
-| Voice channels and video | Anycord calls are attached to Telegram topics. A separate LiveKit server forwards the media. Screen sharing and stages remain open. |
+| Voice channels and video | Anycord calls are attached to Telegram topics and group chats. A separate LiveKit server forwards the media. Screen sharing and stages remain open. |
 | Nested threads and forum posts | A Telegram topic already uses a thread root. Anycord supports replies inside each channel. Nested Discord-style threads are outside the current client. |
-| DMs, ordinary group chats, announcement broadcasts | Deferred. Anycord lists Telegram forum groups. |
+| Group chats | Telegram basic groups and supergroups without topics appear under **Group chats**. Select a name to open its conversation. |
+| One-to-one DMs and announcement broadcasts | Deferred. |
 | Friends, account switching, notifications, emojis and stickers | Member presence, emoji reactions, saved Telegram GIFs, and recent Telegram stickers are available. Friends lists, multiple active accounts, push notifications, and custom server emoji and sticker management are outside the current client. |
 | Bots, slash commands, webhooks, integrations, and subscriptions | Telegram bots can participate at the protocol level. The Server Boosts panel shows Telegram’s boost count and level. Discord application integrations, Nitro, and paid subscriptions are outside the current client. |
 

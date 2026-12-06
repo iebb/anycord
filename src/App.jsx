@@ -4,6 +4,8 @@ import { Aperture, ArrowLeft, ArrowRight, ArrowUpRight, CalendarDays, ChevronDow
 import { live, request } from './api.js';
 import { demo as sample, demoUser } from './demo.js';
 import { Channel } from './Channel.jsx';
+import { UserSettings } from './UserSettings.jsx';
+import { usePreferences } from './Preferences.jsx';
 import { AuditLog, BannedMembers, Members } from './Members.jsx';
 import { AuthDialog, Avatar, ConfirmDialog, ErrorText, IconButton, initials, Modal, Portrait, tone } from './ui.jsx';
 
@@ -17,7 +19,7 @@ function Switcher({ groups, topics, chooseServer, chooseTopic, close }) {
   const channels = topics.filter(item => item.name.toLowerCase().includes(name))
     .map(item => ({ id: 'channel-' + item.id, label: item.name, channel: true, select: () => chooseTopic(item.id) }));
   const servers = query.startsWith('#') ? [] : groups.filter(item => item.name.toLowerCase().includes(name))
-    .map(item => ({ id: 'server-' + item.id, label: item.name, select: () => chooseServer(item.id) }));
+    .map(item => ({ id: 'server-' + item.id, label: item.name, groupChat: item.kind === 'group', select: () => chooseServer(item.id) }));
   const results = [...channels, ...servers].slice(0, 40);
   const selected = results[index];
   const open = (item) => { item.select(); close(); };
@@ -38,7 +40,7 @@ function Switcher({ groups, topics, chooseServer, chooseTopic, close }) {
       <div className="search-results" id="switcher-results" role="listbox" aria-label="Channels and servers">
         {results.map((item, position) => <button type="button" key={item.id} id={'switcher-' + item.id}
           role="option" aria-selected={position === index} onClick={() => open(item)}>
-          {item.channel ? <Hash size={16} /> : <Compass size={16} />}<strong>{item.label}</strong>
+          {item.channel ? <Hash size={16} /> : item.groupChat ? <UsersRound size={16} /> : <Compass size={16} />}<strong>{item.label}</strong>
         </button>)}
       </div>
       {!results.length && <p>No matching channels or servers.</p>}
@@ -133,7 +135,6 @@ function AddServer({ api, isDemo, close, done }) {
       try {
         const result = joining ? await api.joinForum(value.trim()) : await api.createForum(value.trim());
         if (result.pending) setStatus('Join request sent. The server will appear after an admin approves it.');
-        else if (!result.id && joining) setStatus('Joined the group. It has no channels to show in Anycord.');
         else { await done(result.id); close(); }
       } catch (problem) { setError(problem.message); }
       finally { setBusy(false); }
@@ -154,7 +155,8 @@ function AddServer({ api, isDemo, close, done }) {
   </Modal>;
 }
 
-function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSessionError }) {
+function Workspace({ api, user, isDemo, onProfile, openAuth, openConnection, signOut, onSessionError }) {
+  const { value: preferences, update: setPreferences } = usePreferences();
   const initial = useRef(isDemo ? /^#([a-z0-9-]+)\/(\d+)\/(\d+)$/.exec(location.hash) : null);
   const [groups, setGroups] = useState([]);
   const [groupId, setGroupId] = useState(initial.current?.[1] || '');
@@ -171,37 +173,54 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
   const [callsAvailable, setCallsAvailable] = useState(false);
   const [call, setCall] = useState(null);
   const [callVisible, setCallVisible] = useState(false);
-  const [joinWithMic, setJoinWithMic] = useState(false);
-  const [joinDeafened, setJoinDeafened] = useState(false);
+  const { joinWithMic, joinDeafened } = preferences;
   const [membersOpen, setMembersOpen] = useState(() => !matchMedia('(max-width: 1050px)').matches);
   const [memberSearch, setMemberSearch] = useState(false);
   const [history, setHistory] = useState({ entries: [], index: -1 });
   const tabs = useRef(new Map());
   const group = groups.find(item => item.id === groupId);
+  const regular = group?.kind === 'group';
+  const forums = groups.filter(item => item.kind !== 'group');
+  const chats = groups.filter(item => item.kind === 'group');
+  const lastChat = useRef('');
   const topic = topics.find(item => item.id === topicId);
   const activeGroupId = useRef(groupId);
   activeGroupId.current = groupId;
   const generation = useRef(0);
+  const groupGeneration = useRef(0);
+  const refreshingGroups = useRef(false);
 
   const handleError = useCallback(problem => {
     if (problem.status === 401) onSessionError();
     else setError(problem.message);
   }, [onSessionError]);
 
-  const fetchGroups = useCallback(async (force = false, select) => {
-    setGroupsLoading(true); setError('');
+  const fetchGroups = useCallback(async (force = false, select, background = false) => {
+    if (background && refreshingGroups.current) return;
+    const version = ++groupGeneration.current;
+    refreshingGroups.current = true;
+    if (!background) { setGroupsLoading(true); setError(''); }
     try {
       const next = await api.forums(force);
+      if (version !== groupGeneration.current) return;
       setGroups(next);
       setGroupId(existing => {
         if (select && next.some(item => item.id === select)) return select;
-        return next.some(item => item.id === existing) ? existing : next[0]?.id || '';
+        return next.some(item => item.id === existing) ? existing : (next.find(item => item.kind !== 'group') || next[0])?.id || '';
       });
-    } catch (problem) { handleError(problem); }
-    finally { setGroupsLoading(false); }
+    } catch (problem) { if (version === groupGeneration.current && (!background || problem.status === 401)) handleError(problem); }
+    finally {
+      if (version === groupGeneration.current) { refreshingGroups.current = false; setGroupsLoading(false); }
+    }
   }, [api, handleError]);
 
-  useEffect(() => { void fetchGroups(); }, [fetchGroups]);
+  useEffect(() => {
+    void fetchGroups();
+    const timer = isDemo ? null : setInterval(() => {
+      if (!document.hidden) void fetchGroups(false, undefined, true);
+    }, 60_000);
+    return () => { clearInterval(timer); groupGeneration.current += 1; };
+  }, [fetchGroups, isDemo]);
 
   useEffect(() => {
     if (!api.callStatus) return;
@@ -214,7 +233,7 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
   }, [api, onSessionError]);
 
   function openCall() {
-    if (!call) setCall({ groupId: group.id, topicId: topic.id, topicName: topic.name, microphone: joinWithMic && !joinDeafened, deafened: joinDeafened });
+    if (!call) setCall({ groupId: group.id, topicId: topic.id, topicName: topic.name, regular, media: preferences, microphone: joinWithMic && !joinDeafened, deafened: joinDeafened });
     setCallVisible(true);
   }
 
@@ -264,9 +283,12 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
   }, [groupId, isDemo, fetchTopics]);
 
   const choose = selected => {
-    if (selected === groupId) { setMobileNav(true); return; }
+    const chat = groups.some(item => item.id === selected && item.kind === 'group');
+    if (chat) lastChat.current = selected;
+    setMobileNav(!chat); setMenu(false);
+    if (selected === groupId) return;
     setError(''); setGroupsLoading(false); setTopicsLoading(true);
-    setTopics([]); setTopicId(0); setGroupId(selected); setMobileNav(true);
+    setTopics([]); setTopicId(0); setGroupId(selected);
   };
   const chooseTopic = (id, message) => {
     setError(''); setTopicId(id); tabs.current.set(group.id, id);
@@ -301,9 +323,15 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
   function showMembers() {
     setMobileNav(false); setMembersOpen(true); setMemberSearch(true);
   }
-  const markRead = id => setTopics(previous => previous.map(item => item.id === id && item.unread ? { ...item, unread: 0 } : item));
+  const markRead = id => {
+    if (activeGroupId.current !== groupId) return;
+    setTopics(previous => previous.map(item => item.id === id && item.unread ? { ...item, unread: 0 } : item));
+    if (regular) setGroups(previous => previous.map(item => item.id === groupId ? { ...item, unread: 0 } : item));
+  };
   const setTopicMute = (id, mutedUntil) => {
-    if (activeGroupId.current === groupId) setTopics(previous => previous.map(item => item.id === id ? { ...item, mutedUntil } : item));
+    if (activeGroupId.current !== groupId) return;
+    setTopics(previous => previous.map(item => item.id === id ? { ...item, mutedUntil } : item));
+    if (regular) setGroups(previous => previous.map(item => item.id === groupId ? { ...item, mutedUntil } : item));
   };
 
   return <>
@@ -328,7 +356,12 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
         <div className={`navigation ${mobileNav ? 'mobile-visible' : ''}`}>
           <nav className="server-rail" aria-label="Servers">
             <div className="server-list">
-              {groups.map(item => <button key={item.id} className={`server-button ${groupId === item.id ? 'selected' : ''}`} aria-label={item.name}
+              {preferences.showGroups && chats.length > 0 && <>
+                <button className={`server-button group-home ${regular ? 'selected' : ''}`} aria-label="Group chats" title="Group chats" aria-pressed={regular}
+                  onClick={() => { const target = chats.find(item => item.id === lastChat.current) || chats[0]; choose(target.id); setMobileNav(true); }}>
+                  <span className="server-mark"><UsersRound size={22} /></span></button><div className="rail-divider" />
+              </>}
+              {forums.map(item => <button key={item.id} className={`server-button ${groupId === item.id ? 'selected' : ''}`} aria-label={item.name}
                 title={item.name} aria-pressed={groupId === item.id} onClick={() => choose(item.id)}><ServerMark group={item} /></button>)}
               {groups.length > 0 && <div className="rail-divider" />}
               <IconButton className="rail-add" label="Add a server" onClick={() => setDialog('add-server')}><Plus size={22} /></IconButton>
@@ -344,12 +377,12 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
                 {group.canManage && <button onClick={() => { setMenu(false); setDialog('create'); }}><Plus size={16} /> Create channel</button>}
                 {group.canModerate && <button onClick={() => { setMenu(false); setDialog('bans'); }}><Shield size={16} /> Server Bans</button>}
                 {group.canViewAudit && <button onClick={() => { setMenu(false); setDialog('audit'); }}><ClipboardList size={16} /> Audit Log</button>}
-                <button onClick={() => { setMenu(false); void fetchTopics(group.id, { initial: true }); }}><RefreshCw size={16} /> Refresh channels</button>
-                {group.canLeave && <button className="red" onClick={() => { setMenu(false); setDialog('leave'); }}><LogOut size={16} /> Leave server</button>}
+                <button onClick={() => { setMenu(false); void fetchTopics(group.id, { initial: true }); }}><RefreshCw size={16} /> {regular ? 'Refresh group' : 'Refresh channels'}</button>
+                {group.canLeave && <button className="red" onClick={() => { setMenu(false); setDialog('leave'); }}><LogOut size={16} /> {regular ? 'Leave group' : 'Leave server'}</button>}
               </div></>}
             </div>
             <div className="topic-list">
-              {group && <>
+              {group && !regular && <>
                 <div className="server-shortcuts">
                   <button onClick={() => setDialog('events')}><CalendarDays />Events</button>
                   <button onClick={showMembers}><UsersRound />Members</button>
@@ -374,6 +407,12 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
                 })}
                 {!topicsLoading && !topics.length && !error && <p>No visible channels.</p>}
               </>}
+              {preferences.showGroups && chats.length > 0 && <section className="group-list" aria-label="Group chats">
+                <h2>Group chats</h2>{chats.map(item => <button key={item.id} aria-current={groupId === item.id ? 'page' : undefined}
+                  onClick={() => choose(item.id)}><ServerMark group={item} /><span className="group-name">{item.name}</span>
+                  {item.unread > 0 && !(item.mutedUntil > Date.now()) && <small aria-label={item.unread + ' unread'}>{Math.min(item.unread, 99)}{item.unread > 99 ? '+' : ''}</small>}
+                </button>)}
+              </section>}
             </div>
             <div className="account">
               {accountMenu && <><div className="menu-dismiss" onClick={() => setAccountMenu(false)} /><div className="popup account-menu">
@@ -388,9 +427,9 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
               {isDemo && <button className="account-sign-in" onClick={openAuth}>Sign in</button>}
               <span id="voice-controls">{!call && <>
                 <IconButton label={joinWithMic ? 'Mute microphone on join' : 'Enable microphone on join'} className={joinWithMic && !joinDeafened ? '' : 'voice-off'} disabled={joinDeafened}
-                  aria-pressed={!joinWithMic || joinDeafened} onClick={() => setJoinWithMic(!joinWithMic)}>{joinWithMic && !joinDeafened ? <Mic /> : <MicOff />}</IconButton>
+                  aria-pressed={!joinWithMic || joinDeafened} onClick={() => setPreferences({ joinWithMic: !joinWithMic })}>{joinWithMic && !joinDeafened ? <Mic /> : <MicOff />}</IconButton>
                 <IconButton label={joinDeafened ? 'Undeafen on join' : 'Deafen on join'} className={joinDeafened ? 'voice-off' : ''}
-                  aria-pressed={joinDeafened} onClick={() => setJoinDeafened(!joinDeafened)}>{joinDeafened ? <HeadphoneOff /> : <Headphones />}</IconButton>
+                  aria-pressed={joinDeafened} onClick={() => setPreferences({ joinDeafened: !joinDeafened })}>{joinDeafened ? <HeadphoneOff /> : <Headphones />}</IconButton>
               </>}</span>
               <IconButton label="Account settings" onClick={() => setDialog('settings')}><Settings size={19} /></IconButton>
             </div>
@@ -411,7 +450,7 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
           <div className="empty-state">
             <Hash size={28} />
             <h1>{groupsLoading || topicsLoading ? 'Loading…' : group ? 'Select a channel' : 'No servers yet'}</h1>
-            {!groupsLoading && !group && !error && <p>Join a group with topics in Telegram, then refresh your servers.</p>}
+            {!groupsLoading && !group && !error && <p>Join a Telegram group, then refresh your servers.</p>}
             <ErrorText>{error}</ErrorText>
             {!groupsLoading && !group && <button className="secondary" onClick={() => fetchGroups(true)}><RefreshCw size={16} /> Refresh servers</button>}
           </div>
@@ -424,28 +463,24 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
         leave={() => { setCall(null); setCallVisible(false); }} onSessionError={onSessionError} />
     </Suspense>}
 
-    {dialog === 'switcher' && <Switcher groups={groups} topics={topics} chooseTopic={chooseTopic}
+    {dialog === 'switcher' && <Switcher groups={groups} topics={regular ? [] : topics} chooseTopic={chooseTopic}
       chooseServer={id => { choose(id); setMobileNav(false); }} close={() => setDialog('')} />}
     {dialog === 'inbox' && <Modal title="Inbox" close={() => setDialog('')}>
       <h3>{group?.name || 'Unread channels'}</h3>
       {topics.some(item => item.unread && !(item.mutedUntil > Date.now())) ? <div className="search-results">
         {topics.filter(item => item.unread && !(item.mutedUntil > Date.now())).map(item => <button key={item.id} onClick={() => { chooseTopic(item.id); setDialog(''); }}>
-          <Hash size={18} /><strong>{item.name}</strong><small>{item.unread} unread</small></button>)}
+          {regular ? <UsersRound size={18} /> : <Hash size={18} />}<strong>{item.name}</strong><small>{item.unread} unread</small></button>)}
       </div> : <p>You’re all caught up.</p>}
     </Modal>}
     {group && ['events', 'boosts'].includes(dialog) && <ServerDetails key={dialog} api={api} group={group} kind={dialog} close={() => setDialog('')} />}
     {dialog === 'help' && <Modal title="Help" close={() => setDialog('')}>
       <p>Choose a server, then open a text channel to read and send messages. Use the channel header to search, see pins, or show members.</p>
       <p>Press Ctrl+K or Command+K to switch servers or find a channel in the current server.</p>
-      <p>Anycord uses your Telegram account. Telegram groups with topics appear as servers.</p>
+      <p>Telegram groups with topics appear as servers. Select Group chats in the sidebar to open a group without topics.</p>
     </Modal>}
-    {dialog === 'settings' && <Modal title="User settings" close={() => setDialog('')}>
-      <div className="profile"><Avatar user={user} presence /><div><strong>{user.name}</strong><p>{isDemo ? 'Demo account' : user.username ? '@' + user.username : 'Telegram account'}</p></div></div>
-      {openConnection && <button className="secondary" onClick={() => { setDialog(''); openConnection(); }}>Connection settings</button>}
-      <div className="dialog-actions"><button className="secondary" onClick={() => { setDialog(isDemo ? '' : 'logout'); if (isDemo) openAuth(); }}>
-        {isDemo ? <LogIn size={16} /> : <LogOut size={16} />}{isDemo ? 'Sign in with Telegram' : 'Sign out'}
-      </button></div>
-    </Modal>}
+    {dialog === 'settings' && <UserSettings api={api} user={user} demo={isDemo} close={() => setDialog('')}
+      onAuth={() => { setDialog(isDemo ? '' : 'logout'); if (isDemo) openAuth(); }} onProfile={onProfile} onSessionError={onSessionError}
+      openConnection={openConnection && (() => { setDialog(''); openConnection(); })} />}
     {dialog === 'logout' && <ConfirmDialog title="Sign out" text="Sign out of this Anycord session?" action="Sign out" close={() => setDialog('')} confirm={signOut} />}
     {dialog === 'add-server' && <AddServer api={api} isDemo={isDemo} close={() => setDialog('')} done={async id => {
       await fetchGroups(true, id);
@@ -453,7 +488,7 @@ function Workspace({ api, user, isDemo, openAuth, openConnection, signOut, onSes
     }} />}
     {dialog === 'bans' && group && <BannedMembers api={api} group={group} close={() => setDialog('')} />}
     {dialog === 'audit' && group && <AuditLog api={api} group={group} close={() => setDialog('')} />}
-    {dialog === 'leave' && group && <ConfirmDialog title="Leave server" text={`Leave ${group.name}?`} action="Leave server"
+    {dialog === 'leave' && group && <ConfirmDialog title={regular ? 'Leave group' : 'Leave server'} text={`Leave ${group.name}?`} action={regular ? 'Leave group' : 'Leave server'}
       close={() => setDialog('')} confirm={async () => {
         await api.leaveForum(group.id);
         if (call?.groupId === group.id) { setCall(null); setCallVisible(false); }
@@ -489,6 +524,7 @@ const onDevice = import.meta.env.MODE === 'mobile';
 
 export function App() {
   const [user, setUser] = useState(null);
+  const [sampleUser, setSampleUser] = useState(demoUser);
   const [auth, setAuth] = useState(false);
   const [ready, setReady] = useState(false);
   const [authAvailable, setAuthAvailable] = useState(false);
@@ -517,7 +553,8 @@ export function App() {
   async function signOut() { await request('/auth', 'DELETE'); setUser(null); }
   const openConnection = onDevice ? () => { setAuth(false); setSettingsOpen(true); } : undefined;
   return <>
-    {ready ? <Workspace key={user?.id || 'demo'} api={user ? live : sample} isDemo={!user} user={user || demoUser}
+    {ready ? <Workspace key={user?.id || 'demo'} api={user ? live : sample} isDemo={!user} user={user || sampleUser}
+      onProfile={user ? profile => setUser(current => current?.id === profile.id ? profile : current) : setSampleUser}
       openAuth={() => setAuth(true)} openConnection={openConnection} signOut={signOut} onSessionError={onSessionError} /> :
       <main className="boot"><img src="/icon-192.png" alt="" /><p>Opening Anycord…</p>
         {openConnection && <button className="secondary" onClick={openConnection}>Connection settings</button>}
