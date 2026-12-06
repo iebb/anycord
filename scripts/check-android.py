@@ -48,7 +48,7 @@ adb("install", "-r", os.environ.get("ANYCORD_APK", "android/app/build/outputs/ap
 adb("shell", "am", "start", "-n", "chat.anycord.client/.MainActivity")
 try:
     find_label("Direct to Telegram")
-    find_label("Connection settings")
+    find_label("Log In")
 except RuntimeError:
     # A fresh launch has no account or QR token on screen.
     with open(os.path.join(os.environ["RUNNER_TEMP"], "android-startup.png"), "wb") as screen:

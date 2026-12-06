@@ -33,7 +33,7 @@ jobs:
             exit 0
           fi
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
-          Anycord’s macOS icon now sits at the same visual size as neighboring rounded-square icons in the Dock. Finder uses the same inset artwork.
+          Anycord now opens to Telegram login. The iPhone client adds an illustrated welcome screen, full-screen channel navigation, and a bottom profile and notifications bar.
 
           - Edit your Telegram name, username, bio, and avatar in User Settings.
           - Choose a light, dark, onyx, or system theme. Adjust message density, font size, spacing, previews, timestamp format, and accessibility. Desktop and mobile apps keep preferences across restarts.
@@ -143,3 +143,12 @@ jobs:
             grep -Fxq "$asset" "$RUNNER_TEMP/release-assets"
           done
           gh release edit "$TAG" --draft=false
+
+
+  testflight:
+    needs: publish
+    uses: ./.github/workflows/app-store.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+      release_archive: true
+    secrets: inherit

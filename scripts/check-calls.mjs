@@ -104,6 +104,7 @@ try {
 
   await Promise.all(pages.map(async page => {
     await page.goto(server.url);
+    if (await page.evaluate(() => matchMedia('(max-width: 740px)').matches)) await page.getByRole('button', { name: 'general', exact: true }).click();
     await page.getByRole('button', { name: 'Join voice and video', exact: true }).click();
     await page.getByRole('dialog').getByText('Connected', { exact: true }).waitFor().catch(async () => {
       assert.fail(await page.getByRole('dialog').innerText());
@@ -147,7 +148,7 @@ try {
       env: { ...process.env, ANYCORD_SERVER_URL: server.url },
     });
     const packaged = await electron.firstWindow();
-    await packaged.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
+    await packaged.getByRole('button', { name: 'Log In', exact: true }).waitFor();
     assert.equal(new URL(packaged.url()).origin, server.url);
     await authorize((method, path, data) => packaged.evaluate(async ({ method, path, data }) => {
       const response = await fetch(path, {

@@ -1,12 +1,23 @@
 name: Kitta App Store
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      release_archive:
+        required: true
+        type: boolean
+      operation:
+        type: string
+        default: upload
   workflow_dispatch:
     inputs:
       tag:
         description: Anycord release tag
         type: string
-        default: v0.3.1
+        default: v0.4.0
         required: true
       operation:
         description: Check a release, rebuild and upload a binary, or submit it for review
@@ -23,7 +34,7 @@ concurrency:
 
 jobs:
   archive:
-    if: github.ref == 'refs/heads/main' && inputs.operation == 'upload'
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'upload' && !inputs.release_archive
     uses: ./.github/workflows/ios.yml
     with:
       source_ref: ${{ format('refs/tags/{0}', inputs.tag) }}
@@ -33,7 +44,7 @@ jobs:
 
   app-store:
     needs: archive
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.archive.result == 'success' || needs.archive.result == 'skipped') }}
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || (inputs.release_archive && github.ref == format('refs/tags/{0}', inputs.tag))) && (needs.archive.result == 'success' || needs.archive.result == 'skipped') }}
     runs-on: xcode-27
     timeout-minutes: 75
     environment: kitta
@@ -45,6 +56,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          ref: ${{ inputs.release_archive && format('refs/tags/{0}', inputs.tag) || github.sha }}
       - name: Check the release tag
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -89,6 +101,7 @@ jobs:
           printf '%s\n' '4416e6fb9cfc2dfbf4c5528b259bb13e182bcd41feae43b4aa261217cab9bec3  tools/asc' | shasum -a 256 -c -
           chmod +x tools/asc
           if [[ "$OPERATION" != upload ]]; then
+            command -v tesseract >/dev/null || brew install tesseract
             curl -fsSL --retry 3 'https://github.com/cameroncooke/AXe/releases/download/v2.2.0/AXe-macOS-homebrew-v2.2.0.tar.gz' -o axe.tar.gz
             printf '%s\n' '66a8696752fe14266a111a231510ac233ce113ba39585aecf945b1e93ee899c1  axe.tar.gz' | shasum -a 256 -c -
             tar -xzf axe.tar.gz -C tools
@@ -108,7 +121,7 @@ jobs:
         if: failure() && inputs.operation != 'upload'
         with:
           name: store-simulator-diagnostic
-          path: ${{ runner.temp }}/store/screen.png
+          path: ${{ runner.temp }}/store/ui-*/*.png
           if-no-files-found: ignore
           retention-days: 3
       - name: Save store listing materials
@@ -126,4 +139,5 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID }}
+          TESTFLIGHT_INTERNAL_GROUP_ID: ${{ vars.TESTFLIGHT_INTERNAL_GROUP_ID }}
         run: bash scripts/app-store.sh "$OPERATION"

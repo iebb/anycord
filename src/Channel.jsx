@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, Bell, BellOff, ChevronDown, Download, Ellipsis, Hash, Link2, Lock, Menu, MessageSquare, Pencil, Phone, Pin, Plus, Reply, Search, Send, Smile, Sticker, Trash2, UsersRound, X } from 'lucide-react';
+import { ArrowDown, Bell, BellOff, ChevronDown, ChevronLeft, ChevronRight, Download, Ellipsis, Hash, Link2, Lock, MessageSquare, Pencil, Phone, Pin, Plus, Reply, Search, Send, Smile, Sticker, Trash2, UsersRound, X } from 'lucide-react';
 import { Avatar, ConfirmDialog, ErrorText, IconButton, Modal } from './ui.jsx';
 import { usePreferences } from './Preferences.jsx';
 
@@ -29,7 +29,7 @@ function Attachment({ file, open }) {
     if (file.image && file.url && !(reduced && /\.gif$/i.test(file.name))) return <button className="attachment-image" onClick={open} aria-label={`View ${file.name}`}><img src={file.url} alt={file.name} /></button>;
   }
   if (file.url) return <a className="attachment-file" href={file.url} download={file.name}><Download size={18} /><span>{file.name}<small>{sizes(file.size)}</small></span></a>;
-  return <span className="attachment-file">{file.name}{file.local ? ' · available during this demo session' : ''}</span>;
+  return <span className="attachment-file">{file.name}</span>;
 }
 
 function MediaPicker({ api, kind, close, select, upload }) {
@@ -180,7 +180,7 @@ function ChannelNotifications({ topic, regular, submit, close }) {
   </Modal>;
 }
 
-export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, membersOpen, memberPanel, manage, openCall, activeCall, onSessionError, onRead, onMuteChange, initialMessage, topics, selectTopic }) {
+export function Channel({ api, compact, visible, group, topic, mobileNav, toggleMembers, membersOpen, memberPanel, manage, openCall, activeCall, onSessionError, onRead, onMuteChange, initialMessage, topics, selectTopic }) {
   const regular = group.kind === 'group';
   const label = regular ? group.name : '#' + topic.name;
   const HeadingIcon = regular ? UsersRound : Hash;
@@ -262,22 +262,23 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
   }
 
   useEffect(() => {
+    if (!visible) return;
     isAlive.current = true;
     void refresh();
     const backgroundRefresh = () => { if (!document.hidden) void refresh(); };
-    const interval = demo ? null : setInterval(backgroundRefresh, 20_000);
-    const events = demo ? null : new EventSource('/api/events');
-    events?.addEventListener('sync', backgroundRefresh);
+    const interval = setInterval(backgroundRefresh, 20_000);
+    const events = new EventSource('/api/events');
+    events.addEventListener('sync', backgroundRefresh);
     document.addEventListener('visibilitychange', backgroundRefresh);
     return () => {
       isAlive.current = false;
       sequence.current += 1;
       clearInterval(interval);
       clearTimeout(noticeTimer.current);
-      events?.close();
+      events.close();
       document.removeEventListener('visibilitychange', backgroundRefresh);
     };
-  }, [group.id, topic.id, api]);
+  }, [group.id, topic.id, api, visible]);
 
   useLayoutEffect(() => {
     const pane = scroller.current;
@@ -390,20 +391,22 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
     } catch (problem) { showError(problem); }
   }
 
-  return <main className={`channel ${membersOpen ? 'with-members' : ''}`}>
+  return <main hidden={!visible} className={`channel ${membersOpen ? 'with-members' : ''}`}>
     <header className="channel-header">
-      <IconButton className="navigation-toggle" label="Open channels" onClick={mobileNav}><Menu size={21} /></IconButton>
+      <IconButton className="navigation-toggle" label="Open channels" onClick={mobileNav}><ChevronLeft size={27} /></IconButton>
       <HeadingIcon size={21} className="hash-heading" />
-      <strong className="channel-name">{topic.name}</strong>
+      {compact ? <button className="channel-name-button" aria-label="Channel details" onClick={() => setDialog({ kind: 'details' })}>
+        <span className="channel-name">{topic.name}</span><ChevronRight size={15} /></button> : <strong className="channel-name">{topic.name}</strong>}
       {topic.description && <span className="channel-description">{topic.description}</span>}
       <div className="channel-controls">
         {openCall && <IconButton label={activeCall ? 'Open call' : 'Join voice and video'} onClick={openCall}><Phone size={18} /></IconButton>}
-        {group.canManage && <IconButton className="mobile-channel-settings" label="Channel settings" onClick={manage}><ChevronDown size={18} /></IconButton>}
+        {!compact && <>
         <IconButton label={regular ? 'Group notifications' : 'Channel notifications'} aria-pressed={topic.mutedUntil > Date.now()} onClick={() => setDialog({ kind: 'notifications' })}>
           {topic.mutedUntil > Date.now() ? <BellOff size={18} /> : <Bell size={18} />}
         </IconButton>
         <IconButton label="Pinned messages" onClick={() => setDialog({ kind: 'pins' })}><Pin size={18} /></IconButton>
         <IconButton label="Members" aria-pressed={membersOpen} className={membersOpen ? 'active' : ''} onClick={toggleMembers}><UsersRound size={19} /></IconButton>
+        </>}
         <button className="search-trigger" aria-label="Search" onClick={() => setDialog({ kind: 'search' })}><span>Search {group.name}</span><Search size={16} /></button>
       </div>
     </header>
@@ -455,7 +458,7 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
               if (next.size > 20 * 1024 * 1024) { setError('Choose a file under 20 MB.'); return; }
               sendNonce.current = null; setFile(next); setError('');
             }} />
-            <IconButton label="Attach file" disabled={Boolean(edit) || busy} onClick={() => { input.current.accept = ''; input.current.click(); }}><Plus size={19} /></IconButton>
+            <IconButton label={compact ? 'Add attachment' : 'Attach file'} disabled={Boolean(edit) || busy} onClick={() => { if (compact) { setDialog({ kind: 'attachments' }); return; } input.current.accept = ''; input.current.click(); }}><Plus size={19} /></IconButton>
             <textarea ref={composer} aria-label={`Message ${label}`} placeholder={`Message ${label}`} rows="1"
               maxLength={file || edit?.attachment ? 1024 : 4096} value={draft} disabled={busy}
               onChange={event => { setDraft(event.target.value); sendNonce.current = null; }}
@@ -478,6 +481,21 @@ export function Channel({ api, demo, group, topic, mobileNav, toggleMembers, mem
     </footer>
     {memberPanel}
 
+    {dialog?.kind === 'attachments' && <Modal title="Add to message" close={() => setDialog(null)}>
+      <div className="mobile-actions">
+        <button onClick={() => { setDialog(null); input.current.accept = ''; input.current.click(); }}><Plus />Upload a file</button>
+        <button onClick={() => setDialog({ kind: 'gifs' })}><Search />Choose a GIF</button>
+        <button onClick={() => setDialog({ kind: 'stickers' })}><Sticker />Choose a sticker</button>
+      </div>
+    </Modal>}
+    {dialog?.kind === 'details' && <Modal title={label} close={() => setDialog(null)}>
+      <div className="mobile-actions">
+        <button onClick={() => { setDialog(null); toggleMembers(); }}><UsersRound />Members</button>
+        <button onClick={() => setDialog({ kind: 'pins' })}><Pin />Pinned messages</button>
+        <button onClick={() => setDialog({ kind: 'notifications' })}><Bell />{regular ? 'Group notifications' : 'Channel notifications'}</button>
+        {group.canManage && <button onClick={() => { setDialog(null); manage(); }}><ChevronDown />Channel settings</button>}
+      </div>
+    </Modal>}
     {['gifs', 'stickers'].includes(dialog?.kind) && <MediaPicker api={api} kind={dialog.kind} close={() => setDialog(null)}
       select={item => { setFile(item); sendNonce.current = null; setDialog(null); composer.current?.focus(); }}
       upload={accept => { setDialog(null); input.current.accept = accept; input.current.click(); }} />}

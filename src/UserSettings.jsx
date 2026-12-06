@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Accessibility, ArrowLeft, Camera, Check, ChevronRight, CircleUserRound, LogIn, LogOut, MessagesSquare, Mic, Monitor, Moon, Network, Palette, Sun, UserRound, X } from 'lucide-react';
+import { Accessibility, ArrowLeft, Camera, Check, ChevronRight, CircleUserRound, LogOut, MessagesSquare, Mic, Monitor, Moon, Network, Palette, Sun, UserRound, X } from 'lucide-react';
 import { Avatar, ErrorText, IconButton } from './ui.jsx';
 import { usePreferences } from './Preferences.jsx';
 import { defaultPreferences } from '../server/preferences.js';
@@ -116,11 +116,11 @@ function VoiceSettings() {
   </>;
 }
 
-function Account({ profile, demo, onAuth, edit, save, busy }) {
+function Account({ profile, onAuth, edit, save, busy }) {
   const [name, setName] = useState(profile.username);
   return <>
     <div className="account-card"><div className="profile-banner" />
-      <div className="profile-summary"><Avatar user={profile} presence /><div><strong>{profile.name}</strong><small>{profile.username ? '@' + profile.username : demo ? 'Demo account' : 'Telegram account'}</small></div>
+      <div className="profile-summary"><Avatar user={profile} presence /><div><strong>{profile.name}</strong><small>{profile.username ? '@' + profile.username : 'Telegram account'}</small></div>
         <button className="secondary" onClick={edit}>Edit profile</button></div>
       <dl><div><dt>Display name</dt><dd>{profile.name}</dd></div><div><dt>Account ID</dt><dd>{profile.id}</dd></div></dl>
     </div>
@@ -131,7 +131,7 @@ function Account({ profile, demo, onAuth, edit, save, busy }) {
       <button className="primary" disabled={busy || name.trim() === profile.username}>Save username</button>
     </form>
     <h3>Session</h3>
-    <button className="secondary" onClick={onAuth}>{demo ? <LogIn size={16} /> : <LogOut size={16} />}{demo ? 'Sign in with Telegram' : 'Sign out'}</button>
+    <button className="secondary" onClick={onAuth}><LogOut size={16} />Sign out</button>
   </>;
 }
 
@@ -152,7 +152,7 @@ async function prepareAvatar(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-function Profiles({ profile, demo, save, busy }) {
+function Profiles({ profile, save, busy }) {
   const [firstName, setFirst] = useState(profile.firstName);
   const [lastName, setLast] = useState(profile.lastName);
   const [about, setAbout] = useState(profile.about);
@@ -168,7 +168,7 @@ function Profiles({ profile, demo, save, busy }) {
   }, [avatar]);
   const changed = firstName.trim() !== profile.firstName || lastName.trim() !== profile.lastName || about.trim() !== profile.about;
   return <>
-    <p className="settings-note">{demo ? 'Changes apply to your demo profile on this device.' : 'Changes update your Telegram profile.'}</p>
+    <p className="settings-note">Changes update your Telegram profile.</p>
     <div className="profile-editor"><Avatar user={{ ...profile, avatar: preview || profile.avatar }} />
       <input ref={fileInput} type="file" accept="image/jpeg,image/png" hidden aria-label="Profile image" onChange={async event => {
         const file = event.target.files[0]; event.target.value = '';
@@ -194,7 +194,7 @@ function Profiles({ profile, demo, save, busy }) {
   </>;
 }
 
-export function UserSettings({ api, user, demo, close, onAuth, onProfile, openConnection, onSessionError }) {
+export function UserSettings({ api, user, close, onAuth, onProfile, openConnection, onSessionError }) {
   const dialog = useRef(null);
   const body = useRef(null);
   const [tab, setTab] = useState('My Account');
@@ -243,14 +243,14 @@ export function UserSettings({ api, user, demo, close, onAuth, onProfile, openCo
               <Icon size={17} /><span>{name}</span><ChevronRight className="mobile-chevron" size={16} /></button>)}
           </section>)}
           {openConnection && <button onClick={openConnection}><Network size={17} /><span>Connection settings</span></button>}
-          <button className="settings-auth" onClick={onAuth}>{demo ? <LogIn size={17} /> : <LogOut size={17} />}<span>{demo ? 'Sign in' : 'Sign out'}</span></button>
+          <button className="settings-auth" onClick={onAuth}><LogOut size={17} /><span>Sign out</span></button>
         </div>
       </nav>
       <main className="settings-content" ref={body}>
         <div className="settings-inner">
           <header className="settings-heading"><IconButton className="settings-back" label="Back to settings" onClick={() => setDetail(false)}><ArrowLeft /></IconButton><h1>{tab}</h1></header>
-          {tab === 'My Account' && profile && <Account profile={profile} demo={demo} onAuth={onAuth} edit={() => select('Profiles')} save={save} busy={busy} />}
-          {tab === 'Profiles' && profile && <Profiles profile={profile} demo={demo} save={save} busy={busy} />}
+          {tab === 'My Account' && profile && <Account profile={profile} onAuth={onAuth} edit={() => select('Profiles')} save={save} busy={busy} />}
+          {tab === 'Profiles' && profile && <Profiles profile={profile} save={save} busy={busy} />}
           {['My Account', 'Profiles'].includes(tab) && !profile && (error
             ? <button className="secondary" onClick={() => { setError(''); setAttempt(value => value + 1); }}>Retry loading profile</button>
             : <p role="status">Loading profile…</p>)}

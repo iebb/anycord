@@ -91,16 +91,23 @@ jobs:
           xcrun simctl io "$device" screenshot "$screen"
           if [[ -z "$ANYCORD_SERVER_URL" ]]; then
             command -v tesseract >/dev/null || brew install tesseract
-            label="Connection settings"
-            if [[ -f src/SignIn.jsx ]]; then label="Log In"; fi
-            for attempt in {1..15}; do
-              xcrun simctl io "$device" screenshot "$screen"
-              if tesseract "$screen" "$RUNNER_TEMP/welcome" -l eng --psm 11 2>/dev/null &&
-                  grep -Fqi 'Direct to Telegram' "$RUNNER_TEMP/welcome.txt" &&
-                  grep -Fqi "$label" "$RUNNER_TEMP/welcome.txt"; then break; fi
-              if [[ "$attempt" == 15 ]]; then exit 1; fi
-              sleep 2
-            done
+            if [[ -f scripts/ios-signin-check.sh ]]; then
+              tools="$RUNNER_TEMP/simulator-tools"
+              mkdir -p "$tools"
+              curl -fsSL --retry 3 'https://github.com/cameroncooke/AXe/releases/download/v2.2.0/AXe-macOS-homebrew-v2.2.0.tar.gz' -o "$tools/axe.tar.gz"
+              (cd "$tools" && printf '%s\n' '66a8696752fe14266a111a231510ac233ce113ba39585aecf945b1e93ee899c1  axe.tar.gz' | shasum -a 256 -c - && tar -xzf axe.tar.gz)
+              PATH="$tools:$PATH" bash scripts/ios-signin-check.sh "$device" "$RUNNER_TEMP/ios-screens" 3
+              cp "$RUNNER_TEMP/ios-screens/welcome.png" "$screen"
+            else
+              for attempt in {1..15}; do
+                xcrun simctl io "$device" screenshot "$screen"
+                if tesseract "$screen" "$RUNNER_TEMP/welcome" -l eng --psm 11 2>/dev/null &&
+                    grep -Fqi 'Direct to Telegram' "$RUNNER_TEMP/welcome.txt" &&
+                    grep -Fqi 'Connection settings' "$RUNNER_TEMP/welcome.txt"; then break; fi
+                if [[ "$attempt" == 15 ]]; then exit 1; fi
+                sleep 2
+              done
+            fi
           fi
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Anycord-ios-simulator.zip"
       - name: Save first-launch simulator diagnostics
@@ -108,7 +115,9 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ios-first-launch
-          path: ${{ runner.temp }}/Anycord-ios-screenshot.png
+          path: |
+            ${{ runner.temp }}/Anycord-ios-screenshot.png
+            ${{ runner.temp }}/ios-screens/*.png
           if-no-files-found: ignore
           retention-days: 3
       - name: Archive the physical iPhone client for signing in Xcode
@@ -136,5 +145,6 @@ jobs:
             ${{ runner.temp }}/Anycord-ios-simulator.zip
             ${{ runner.temp }}/Anycord-ios-device.xcarchive.zip
             ${{ runner.temp }}/Anycord-ios-screenshot.png
+            ${{ runner.temp }}/ios-screens/login.png
           if-no-files-found: error
           retention-days: 14

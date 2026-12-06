@@ -17,7 +17,7 @@ Open `http://127.0.0.1:3000` on the machine running the server. To set a default
 
 For multiple users, run this server behind an HTTPS reverse proxy, set `APP_ORIGIN` to its public HTTPS origin, and set `TRUST_PROXY` to the address or subnet of the trusted proxy. Preserve the public host and forwarded protocol. Disable buffering for `/api/events` and allow a read timeout longer than the 25-second heartbeat. The backend holds Telegram user sessions in memory and uses opaque, HttpOnly cookies. Users sign in again after a server restart or a 12-hour session expiry. Use one server instance or route a user's requests to the instance that holds their session. Host Anycord on infrastructure that users trust with access to their Telegram account.
 
-Use **Sign in** and choose QR or phone. To supply application credentials for your own sign-in, select **Use my own API credentials** and enter your API ID and hash. If the server has no default, the form shows those fields automatically. Personal application credentials are sent to the server for that sign-in and take precedence over its default. Get a pair from [Telegram’s developer portal](https://my.telegram.org/apps).
+Choose **Log In** for a phone code or **Use QR code** to sign in from Telegram on another device. To supply application credentials for your own sign-in, select **Use my own API credentials** and enter your API ID and hash. If the server has no default, the form shows those fields automatically. Personal application credentials are sent to the server for that sign-in and take precedence over its default. Get a pair from [Telegram’s developer portal](https://my.telegram.org/apps).
 
 QR sign-in uses **Settings → Devices → Link Desktop Device** in an existing Telegram app. Anycord prompts for the Telegram two-step password when the account requires it. Telegram may require login methods unavailable to third-party phone flows. Use QR in that case.
 
@@ -48,13 +48,13 @@ The release includes an Android debug APK, an Apple silicon iOS simulator app, a
 
 ### App Store Connect
 
-The **Kitta App Store** GitHub Actions workflow distributes the physical iOS app from a published Anycord release. It verifies the release archive, exports an Apple Distribution–signed IPA for Kitta, and submits the matching build to App Review. The `check` operation validates the archives and captures store screenshots of the app running on iPhone and iPad simulators. Its summary reports which Apple credentials or app record are still needed.
+The **Kitta App Store** GitHub Actions workflow distributes the physical iOS app from a published Anycord release. Each release automatically sends its verified iOS archive to Kitta’s TestFlight and waits for Apple to finish processing it. The signed build declares `ITSAppUsesNonExemptEncryption` as false. Apple assigns automatic internal groups. If Kitta has a single manual internal group, the workflow adds the build to it. Set the optional `TESTFLIGHT_INTERNAL_GROUP_ID` Actions variable to select a specific internal group. App Review uses a separate manual submission. The `check` operation validates the archives and captures store screenshots of the app running on iPhone and iPad simulators. Its summary reports which Apple credentials or app record are still needed.
 
 Use `upload` to rebuild a release tag on the `xcode-27` runner and deliver the binary to App Store Connect. The workflow verifies that the signed executable was built with iOS SDK 27 or later and waits for Apple to process it. Apple accepts each version and build number once. Use a new build number when replacing an accepted binary.
 
 In the **kitta** GitHub environment, set `ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_PRIVATE_KEY` (the multiline contents of the team's App Store Connect `.p8` key) as secrets. Set `APPLE_TEAM_ID` to the 10-character Apple Developer team ID. The key needs access to Anycord, App Review submission, and cloud-managed distribution signing.
 
-For a new listing in Kitta's App Store Connect team, choose **Apps → New App**, platform **iOS**, name **Anycord**, primary language **English (U.S.)**, and bundle ID `chat.anycord.client`. A new listing can use the SKU `anycord-ios`. Set the publisher's support and privacy URLs, App Review contact, availability and pricing, and complete Apple's age rating, privacy, content rights, and encryption questions. Reviewers can close the sign-in dialog to explore the built-in demo. Live Telegram features require an existing Telegram account.
+For a new listing in Kitta's App Store Connect team, choose **Apps → New App**, platform **iOS**, name **Anycord**, primary language **English (U.S.)**, and bundle ID `chat.anycord.client`. A new listing can use the SKU `anycord-ios`. Set the publisher's support and privacy URLs, App Review contact, availability and pricing, and complete Apple's age rating, privacy, content rights, and encryption questions. Reviewers need access to a Telegram account for signed-in features.
 
 Run the workflow on `main` with the release tag and `operation=submit`. It fills empty English listing fields, adds the store screenshots, waits for Apple to process the build, and submits it for review. The run summary records Apple's submission ID. New App Store versions use manual release after approval.
 
@@ -82,7 +82,7 @@ Discord uses WebRTC and server-side forwarding for group calls, and offers Krisp
 
 ## User settings
 
-Open the gear beside your account. **My Account** and **Profiles** let you update your Telegram username, name, bio, and avatar. In the demo, edits apply to the sample account.
+Open the gear beside your account. **My Account** and **Profiles** let you update your Telegram username, name, bio, and avatar.
 
 **Appearance** controls the theme, chat density, font size, message spacing, and group chat sidebar. Choose **Sync with device** to follow your operating system. **Text & Images** controls inline media, link previews, reactions, and the clock format. **Accessibility** controls motion and link underlines. **Voice & Video** sets devices, camera resolution, audio processing, and microphone and deafen defaults for the next call. These preferences are saved on the current device or browser.
 
@@ -104,13 +104,13 @@ Open the gear beside your account. **My Account** and **Profiles** let you updat
 | Friends, account switching, notifications, emojis and stickers | Member presence, emoji reactions, saved Telegram GIFs, and recent Telegram stickers are available. Friends lists, multiple active accounts, push notifications, and custom server emoji and sticker management are outside the current client. |
 | Bots, slash commands, webhooks, integrations, and subscriptions | Telegram bots can participate at the protocol level. The Server Boosts panel shows Telegram’s boost count and level. Discord application integrations, Nitro, and paid subscriptions are outside the current client. |
 
-The chat and membership data come from Telegram. Demo data are stored in the client and demo attachments last for the current page session.
+The chat and membership data come from Telegram.
 
-The demo uses Microsoft's MIT-licensed [Fluent Emoji artwork](https://github.com/microsoft/fluentui-emoji). The interface uses a locally installed gg sans font when available and bundles the open-source Source Sans 3 fallback.
+The interface uses a locally installed gg sans font when available and bundles the open-source Source Sans 3 fallback.
 
 ## Checks
 
-`npm test` checks topic isolation, moderation permissions, and QR and phone login session handling with a simulated Telegram client. `npm run build` checks the production frontend. The demo supports messaging, channel management, member moderation, and mobile navigation without a Telegram account.
+`npm test` checks topic isolation, moderation permissions, and QR and phone login session handling with a simulated Telegram client. `npm run build` checks the production frontend. The workspace browser check exercises phone login, account settings, messaging and mobile navigation against test-only API responses.
 
 GitHub Actions runs tests and builds the frontend. Set the Actions repository secrets `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` (aliases `APP_ID` and `APP_HASH`). Official native builds validate and bundle the pair in the embedded backend. Anyone with a native package can extract its application defaults. Web deployments read the pair from the server environment. Pull requests can build and test with personal credentials or fixtures. The check requests a QR token from Telegram and ends the sign-in attempt without scanning it. Run the same check locally with `npm run check:telegram`.
 

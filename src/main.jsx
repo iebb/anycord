@@ -4,6 +4,12 @@ import '@fontsource-variable/source-sans-3';
 import './style.css';
 import { App } from './App.jsx';
 import { PreferencesProvider } from './Preferences.jsx';
+import './mobile.css';
+
+if (import.meta.env.MODE === 'mobile' && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))) {
+  document.documentElement.classList.add('ios-client');
+}
+try { localStorage.removeItem('anycord.demo.v1'); } catch { /* Storage may be disabled. */ }
 
 if (/Electron\//.test(navigator.userAgent)) {
   document.documentElement.classList.add('desktop-window', /Macintosh/.test(navigator.userAgent) ? 'desktop-mac' : 'desktop-overlay');

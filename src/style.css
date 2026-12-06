@@ -62,7 +62,6 @@ p { line-height: 1.45; }
 .top-context > span:last-child, .server-heading span, .channel-name, .topic-button span, .search-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top-context .server-mark { width: 16px; height: 16px; border-radius: 5px; font-size: 8px; }
 .top-context .server-mark svg { width: 11px; height: 11px; }
-.mobile-sign-in { display: none; }
 
 .workspace { display: flex; min-height: 0; flex: 1; position: relative; }
 .navigation { position: relative; display: flex; width: var(--nav-width); flex: none; min-height: 0; }
@@ -112,7 +111,6 @@ p { line-height: 1.45; }
 .account-identity strong, .account-identity small, .member strong, .member small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-identity strong { font-size: 15px; }
 .account-identity small { font-size: 12px; color: var(--muted); }
-.account-sign-in, .mobile-sign-in { font-size: 13px; font-weight: 650; color: white; background: var(--brand); border-radius: 6px; padding: 3px 8px; }
 #voice-controls { display: inline-flex; gap: 2px; }
 #voice-controls svg { width: 18px; height: 18px; }
 .icon-button.voice-off { color: #f0474b; background: #382428; }
@@ -129,7 +127,7 @@ p { line-height: 1.45; }
 .channel-controls .icon-button.active { color: var(--text); }
 .search-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-left: 6px; width: clamp(150px, 17.6vw, 240px); height: 31px; padding: 0 8px; color: var(--muted); background: var(--input); border: 1px solid var(--outline); border-radius: 8px; font-size: 14px; font-weight: 550; text-align: left; }
 .search-trigger:hover { border-color: var(--quiet); }
-.navigation-toggle.icon-button, .mobile-channel-settings.icon-button, .mobile-backdrop, .members-backdrop, .members-title { display: none; }
+.navigation-toggle.icon-button, .mobile-channel-settings.icon-button, .members-backdrop, .members-title { display: none; }
 .conversation { position: relative; grid-area: 2 / 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .messages { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow-anchor: none; }
 .message-list { flex: none; margin-top: auto; padding: 8px 0 16px; }
@@ -262,7 +260,7 @@ p { line-height: 1.45; }
 .dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
 .primary, .secondary, .danger { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 14px; min-height: 36px; border-radius: 7px; font-weight: 650; font-size: 14px; color: white; }
 .primary { background: var(--brand); }
-.primary:hover, .account-sign-in:hover, .mobile-sign-in:hover { background: var(--brand-hover); }
+.primary:hover { background: var(--brand-hover); }
 .secondary { background: var(--outline); }
 .secondary:hover { background: #414147; }
 .danger { background: #b92e33; }
@@ -319,11 +317,8 @@ p { line-height: 1.45; }
   :root { --nav-width: min(368px, calc(100vw - 36px)); --rail-width: 62px; }
   .navigation { position: absolute; inset: 0 auto 0 0; z-index: 6; transform: translateX(-105%); visibility: hidden; transition: transform .16s, visibility .16s; }
   .navigation.mobile-visible { transform: translateX(0); visibility: visible; }
-  .mobile-backdrop { display: block; position: absolute; inset: 0; z-index: 5; background: #0007; }
   .topic-sidebar { border-radius: 0; }
   .navigation-toggle.icon-button, .mobile-channel-settings.icon-button { display: inline-grid; }
-  .mobile-sign-in { display: inline-block; }
-  .navigation.mobile-visible .account-sign-in { display: none; }
   .channel-header { gap: 5px; padding: 0 6px; }
   .channel-header .hash-heading { width: 17px; }
   .channel-name { font-size: 16px; }

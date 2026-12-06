@@ -79,6 +79,9 @@ if jq -e '.data | length == 0' "$work/builds.json" > /dev/null; then
   test "$(plutil -extract CFBundleIdentifier raw "$signed/Info.plist")" = "$bundle"
   test "$(plutil -extract CFBundleVersion raw "$signed/Info.plist")" = "$build"
   test "$(plutil -extract CFBundleShortVersionString raw "$signed/Info.plist")" = "$version"
+  if (( build >= 7 )); then
+    test "$(plutil -extract ITSAppUsesNonExemptEncryption raw -expect bool "$signed/Info.plist")" = false
+  fi
   executable=$(plutil -extract CFBundleExecutable raw "$signed/Info.plist")
   sdk=$(xcrun vtool -arch arm64 -show-build "$signed/$executable" | awk '$1 == "sdk" {print $2}')
   if ! [[ "$sdk" =~ ^[0-9]+([.][0-9]+)*$ ]] || (( ${sdk%%.*} < 27 )); then
@@ -91,7 +94,24 @@ fi
 
 asc builds wait "${target[@]}" --build-number "$build" --timeout 35m --fail-on-invalid
 if [[ "$OPERATION" == upload ]]; then
-  echo "Apple processed Anycord $version ($build)." | tee -a "$GITHUB_STEP_SUMMARY"
+  if (( build >= 7 )); then
+    asc builds list "${target[@]}" --build-number "$build" --processing-state all > "$work/processed.json"
+    build_id=$(jq -er --arg build "$build" '.data[] | select(.attributes.version == $build and .attributes.processingState == "VALID" and .attributes.usesNonExemptEncryption == false) | .id' "$work/processed.json")
+    asc testflight beta-groups list --app "$STORE_APP_ID" --internal --paginate > "$work/internal-groups.json"
+    # Apple distributes to automatic groups. A manual internal group can be selected by ID.
+    group_id=$(jq -er --arg chosen "${TESTFLIGHT_INTERNAL_GROUP_ID:-}" '
+      [.data[] | select(.attributes.isInternalGroup)] |
+      if $chosen != "" then first(.[] | select(.id == $chosen)) // error("Unknown internal TestFlight group")
+      elif length == 1 then first else {} end |
+      if .attributes.hasAccessToAllBuilds then "" else .id // "" end' "$work/internal-groups.json")
+    if [[ -n "$group_id" ]]; then
+      asc testflight beta-groups list --build-id "$build_id" --paginate > "$work/build-groups.json"
+      if ! jq -e --arg id "$group_id" 'any(.data[]; .id == $id)' "$work/build-groups.json" > /dev/null; then
+        asc builds add-groups --build-id "$build_id" --group "$group_id" > /dev/null
+      fi
+    fi
+  fi
+  echo "Apple processed Anycord $version ($build). [View TestFlight](https://appstoreconnect.apple.com/apps/$STORE_APP_ID/testflight/ios)." | tee -a "$GITHUB_STEP_SUMMARY"
   exit 0
 fi
 asc versions list "${target[@]}" --include build > "$work/versions.json"

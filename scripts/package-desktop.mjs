@@ -18,7 +18,7 @@ await packager({
   dir: '.', name: 'Anycord', out: 'release', platform: platforms, arch: arches,
   icon: path.resolve('desktop', 'Anycord'),
   appBundleId: 'chat.anycord.client', overwrite: true, asar: true, extendInfo: 'desktop/media-info.plist',
-  ignore: /^\/(src|mobile|android|ios|release|dist-mobile|test|\.env.*|capacitor\.config\.ts|vite\.config\.js)(\/|$)/,
+  ignore: /^\/(src|mobile|android|ios|release|dist-mobile|test|scripts|\.env.*|capacitor\.config\.ts|vite\.config\.js)(\/|$)/,
   afterCopy: [async ({ buildPath, platform }) => {
     await writeFile(path.join(buildPath, 'desktop', 'telegram-defaults.json'), JSON.stringify(defaults));
     if (platform === 'darwin') await rm(path.join(buildPath, '..', 'electron.icns'), { force: true });

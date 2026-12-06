@@ -27,7 +27,7 @@ const browser = await chromium.connectOverCDP(endpoint);
 try {
   const context = browser.contexts()[0];
   const page = context.pages()[0] || await context.waitForEvent('page');
-  await page.getByRole('button', { name: 'Sign in', exact: true }).first().waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Log In', exact: true }).first().waitFor({ timeout: 30_000 });
   const title = await page.locator('.topbar').evaluate(bar => ({
     height: bar.getBoundingClientRect().height, y: bar.getBoundingClientRect().top,
     nativeInset: parseFloat(getComputedStyle(bar).paddingLeft),
@@ -47,7 +47,7 @@ try {
   if (!main?.id) throw new Error('The running Anycord application has no browser process ID.');
   const iconOutput = process.env.RUNNER_TEMP ? [path.join(process.env.RUNNER_TEMP, 'Anycord-dock-' + process.arch + '.png')] : [];
   execFileSync('swift', ['scripts/check-macos-icon.swift', path.resolve(app), String(main.id), ...iconOutput], { stdio: 'inherit' });
-  await page.getByRole('button', { name: 'Sign in', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Log In', exact: true }).first().click();
   await page.getByRole('button', { name: 'Use my own API credentials' }).waitFor();
   if (await page.getByLabel('Telegram API ID', { exact: true }).count()) throw new Error('The packaged app asked for an API ID on first sign-in.');
   console.log('The extracted app opened direct Telegram sign-in with its packaged credentials.');
