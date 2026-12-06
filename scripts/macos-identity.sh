@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ -z "${MACOS_CERTIFICATE_P12:-}${MACOS_CERTIFICATE_PASSWORD:-}${APPLE_ID:-}${APPLE_APP_SPECIFIC_PASSWORD:-}${APPLE_TEAM_ID:-}" ]]; then
+# The App Store workflow also uses the team ID, even without a Developer ID certificate.
+if [[ -z "${MACOS_CERTIFICATE_P12:-}${MACOS_CERTIFICATE_PASSWORD:-}${APPLE_ID:-}${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then
   echo 'Building with a local ad-hoc signature.'
   exit 0
 fi

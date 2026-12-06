@@ -11,10 +11,10 @@ build=$(plutil -extract CFBundleVersion raw "$info")
 if [[ "$1" == check ]]; then
   missing=()
   for key in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do
-    if [[ -z "${!key:-}" ]]; then missing+=("KITTA_$key"); fi
+    if [[ -z "${!key:-}" ]]; then missing+=("$key"); fi
   done
   if (( ${#missing[@]} )); then
-    if [[ -z "${KITTA_APPLE_TEAM_ID:-}" ]]; then missing+=(KITTA_APPLE_TEAM_ID); fi
+    if [[ -z "${APPLE_TEAM_ID:-}" ]]; then missing+=(APPLE_TEAM_ID); fi
     printf 'Anycord %s (%s) is awaiting Kitta configuration: %s\n' "$version" "$build" "${missing[*]}" | tee -a "$GITHUB_STEP_SUMMARY"
     [[ "$OPERATION" == check ]]
     exit
@@ -28,15 +28,15 @@ if [[ "$1" == check ]]; then
         asc bundle-ids create --identifier "$bundle" --name Anycord --platform IOS
       fi
     fi
-    echo "Kitta's API key cannot see an app record for `$bundle`. In App Store Connect, open Apps → New App or grant this key access to the existing record." | tee -a "$GITHUB_STEP_SUMMARY"
+    printf "Kitta's API key cannot see an app record for %s. In App Store Connect, open Apps → New App or grant this key access to the existing record.\n" "$bundle" | tee -a "$GITHUB_STEP_SUMMARY"
     [[ "$OPERATION" == check ]]
     exit
   fi
   [[ "$app" =~ ^[0-9]+$ ]]
   echo "STORE_APP_ID=$app" >> "$GITHUB_ENV"
   echo "Kitta's key can access [Anycord in App Store Connect](https://appstoreconnect.apple.com/apps/$app/distribution). Release $version ($build)." | tee -a "$GITHUB_STEP_SUMMARY"
-  if [[ -z "${KITTA_APPLE_TEAM_ID:-}" ]]; then
-    echo 'Signing a new build requires KITTA_APPLE_TEAM_ID.' | tee -a "$GITHUB_STEP_SUMMARY"
+  if [[ -z "${APPLE_TEAM_ID:-}" ]]; then
+    echo 'Signing a new build requires APPLE_TEAM_ID.' | tee -a "$GITHUB_STEP_SUMMARY"
   fi
   exit 0
 fi
@@ -46,8 +46,8 @@ fi
 target=(--app "$STORE_APP_ID" --version "$version" --platform IOS)
 asc builds list "${target[@]}" --build-number "$build" --processing-state all > "$work/builds.json"
 if jq -e '.data | length == 0' "$work/builds.json" > /dev/null; then
-  if ! [[ "${KITTA_APPLE_TEAM_ID:-}" =~ ^[A-Z0-9]{10}$ ]]; then
-    echo 'Set the 10-character KITTA_APPLE_TEAM_ID to sign this new build.' >&2
+  if ! [[ "${APPLE_TEAM_ID:-}" =~ ^[A-Z0-9]{10}$ ]]; then
+    echo 'Set the 10-character APPLE_TEAM_ID to sign this new build.' >&2
     exit 1
   fi
   umask 077
@@ -59,7 +59,7 @@ if jq -e '.data | length == 0' "$work/builds.json" > /dev/null; then
   plutil -insert method -string app-store-connect "$options"
   plutil -insert destination -string export "$options"
   plutil -insert signingStyle -string automatic "$options"
-  plutil -insert teamID -string "$KITTA_APPLE_TEAM_ID" "$options"
+  plutil -insert teamID -string "$APPLE_TEAM_ID" "$options"
   plutil -insert manageAppVersionAndBuildNumber -bool NO "$options"
   xcodebuild -exportArchive -archivePath "$archive" -exportPath "$work/export" \
     -exportOptionsPlist "$options" -allowProvisioningUpdates \
@@ -75,7 +75,7 @@ if jq -e '.data | length == 0' "$work/builds.json" > /dev/null; then
   signed=${apps[0]}
   codesign --verify --deep --strict "$signed"
   codesign -dv --verbose=4 "$signed" 2> "$work/signature.txt"
-  grep -Fxq "TeamIdentifier=$KITTA_APPLE_TEAM_ID" "$work/signature.txt"
+  grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" "$work/signature.txt"
   test "$(plutil -extract CFBundleIdentifier raw "$signed/Info.plist")" = "$bundle"
   test "$(plutil -extract CFBundleVersion raw "$signed/Info.plist")" = "$build"
   test "$(plutil -extract CFBundleShortVersionString raw "$signed/Info.plist")" = "$version"

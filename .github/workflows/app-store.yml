@@ -71,10 +71,10 @@ jobs:
           echo "$PWD/tools" >> "$GITHUB_PATH"
       - name: Check Kitta credentials and app record
         env:
-          ASC_KEY_ID: ${{ secrets.KITTA_ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.KITTA_ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.KITTA_ASC_PRIVATE_KEY }}
-          KITTA_APPLE_TEAM_ID: ${{ secrets.KITTA_APPLE_TEAM_ID || vars.KITTA_APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID }}
         run: bash scripts/app-store.sh check
       - name: Capture and validate iPhone and iPad store screenshots
         run: bash scripts/app-store-screenshots.sh
@@ -95,8 +95,8 @@ jobs:
       - name: Sign, upload, and submit to App Review
         if: inputs.operation == 'submit'
         env:
-          ASC_KEY_ID: ${{ secrets.KITTA_ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.KITTA_ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.KITTA_ASC_PRIVATE_KEY }}
-          KITTA_APPLE_TEAM_ID: ${{ secrets.KITTA_APPLE_TEAM_ID || vars.KITTA_APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID }}
         run: bash scripts/app-store.sh submit

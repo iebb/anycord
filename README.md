@@ -50,7 +50,7 @@ The release includes an Android debug APK, an Apple silicon iOS simulator app, a
 
 The **Kitta App Store** GitHub Actions workflow distributes the physical iOS app from a published Anycord release. It verifies the release archive, exports an Apple Distribution–signed IPA for Kitta, and submits the matching build to App Review. The `check` operation validates the archives and captures store screenshots of the app running on iPhone and iPad simulators. Its summary reports which Apple credentials or app record are still needed.
 
-In the **kitta** GitHub environment, set `KITTA_ASC_KEY_ID`, `KITTA_ASC_ISSUER_ID`, and `KITTA_ASC_PRIVATE_KEY` (the multiline contents of the team's App Store Connect `.p8` key) as secrets. Set `KITTA_APPLE_TEAM_ID` to the 10-character Apple Developer team ID. The key needs access to Anycord, App Review submission, and cloud-managed distribution signing.
+In the **kitta** GitHub environment, set `ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_PRIVATE_KEY` (the multiline contents of the team's App Store Connect `.p8` key) as secrets. Set `APPLE_TEAM_ID` to the 10-character Apple Developer team ID. The key needs access to Anycord, App Review submission, and cloud-managed distribution signing.
 
 For a new listing in Kitta's App Store Connect team, choose **Apps → New App**, platform **iOS**, name **Anycord**, primary language **English (U.S.)**, and bundle ID `chat.anycord.client`. A new listing can use the SKU `anycord-ios`. Set the publisher's support and privacy URLs, App Review contact, availability and pricing, and complete Apple's age rating, privacy, content rights, and encryption questions. Reviewers can close the sign-in dialog to explore the built-in demo. Live Telegram features require an existing Telegram account.
 
