@@ -20,9 +20,9 @@ on:
         default: v0.4.0
         required: true
       operation:
-        description: Check a release, rebuild and upload a binary, or submit it for review
+        description: Deliver a published archive to TestFlight, rebuild one, check a listing, or submit for review
         type: choice
-        options: [check, upload, submit]
+        options: [check, testflight, upload, submit]
         default: check
 
 permissions:
@@ -51,12 +51,12 @@ jobs:
     env:
       DO_NOT_TRACK: '1'
       TAG: ${{ inputs.tag }}
-      OPERATION: ${{ inputs.operation }}
+      OPERATION: ${{ inputs.operation == 'testflight' && 'upload' || inputs.operation }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          ref: ${{ inputs.release_archive && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          ref: ${{ github.sha }}
       - name: Check the release tag
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -112,17 +112,17 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID }}
         run: bash scripts/app-store.sh check
       - name: Capture and validate iPhone and iPad store screenshots
-        if: inputs.operation != 'upload'
+        if: inputs.operation == 'check' || inputs.operation == 'submit'
         run: bash scripts/app-store-screenshots.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: failure() && inputs.operation != 'upload'
+        if: failure() && (inputs.operation == 'check' || inputs.operation == 'submit')
         with:
           name: store-simulator-diagnostic
           path: ${{ runner.temp }}/store/ui-*/*.png
           if-no-files-found: ignore
           retention-days: 3
       - name: Save store listing materials
-        if: inputs.operation != 'upload'
+        if: inputs.operation == 'check' || inputs.operation == 'submit'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: Anycord-App-Store-${{ inputs.tag }}

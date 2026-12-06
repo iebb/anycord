@@ -105,7 +105,7 @@ if [[ "$OPERATION" == upload ]]; then
       elif length == 1 then first else {} end |
       if .attributes.hasAccessToAllBuilds then "" else .id // "" end' "$work/internal-groups.json")
     if [[ -n "$group_id" ]]; then
-      asc testflight beta-groups list --build-id "$build_id" --paginate > "$work/build-groups.json"
+      asc testflight beta-groups list --build-id "$build_id" > "$work/build-groups.json"
       if ! jq -e --arg id "$group_id" 'any(.data[]; .id == $id)' "$work/build-groups.json" > /dev/null; then
         asc builds add-groups --build-id "$build_id" --group "$group_id" > /dev/null
       fi
