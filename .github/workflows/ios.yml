@@ -90,15 +90,27 @@ jobs:
           screen="$RUNNER_TEMP/Anycord-ios-screenshot.png"
           xcrun simctl io "$device" screenshot "$screen"
           if [[ -z "$ANYCORD_SERVER_URL" ]]; then
-            swiftc scripts/check-ios-screen.swift -o "$RUNNER_TEMP/check-screen"
+            command -v tesseract >/dev/null || brew install tesseract
+            label="Connection settings"
+            if [[ -f src/SignIn.jsx ]]; then label="Log In"; fi
             for attempt in {1..15}; do
               xcrun simctl io "$device" screenshot "$screen"
-              if "$RUNNER_TEMP/check-screen" "$screen"; then break; fi
+              if tesseract "$screen" "$RUNNER_TEMP/welcome" -l eng --psm 11 2>/dev/null &&
+                  grep -Fqi 'Direct to Telegram' "$RUNNER_TEMP/welcome.txt" &&
+                  grep -Fqi "$label" "$RUNNER_TEMP/welcome.txt"; then break; fi
               if [[ "$attempt" == 15 ]]; then exit 1; fi
               sleep 2
             done
           fi
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Anycord-ios-simulator.zip"
+      - name: Save first-launch simulator diagnostics
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ios-first-launch
+          path: ${{ runner.temp }}/Anycord-ios-screenshot.png
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Archive the physical iPhone client for signing in Xcode
         run: |
           sdk=$(xcrun --sdk iphoneos --show-sdk-version)
