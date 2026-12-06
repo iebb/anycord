@@ -36,10 +36,8 @@ permissions:
 
 jobs:
   ios:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 20
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -103,14 +101,21 @@ jobs:
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Anycord-ios-simulator.zip"
       - name: Archive the physical iPhone client for signing in Xcode
         run: |
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          if ! [[ "$sdk" =~ ^[0-9]+([.][0-9]+)*$ ]] || (( ${sdk%%.*} < 27 )); then
+            echo "::error::App Store archives require iOS SDK 27 or later. Xcode selected $sdk."
+            exit 1
+          fi
           archive="$RUNNER_TEMP/Anycord.xcarchive"
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$archive" \
             -derivedDataPath "$RUNNER_TEMP/AnycordDerived" CODE_SIGNING_ALLOWED=NO archive
           app="$archive/Products/Applications/App.app"
           test "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$app/Info.plist")" = iPhoneOS
+          test "$(plutil -extract DTSDKName raw "$app/Info.plist")" = "iphoneos$sdk"
           lipo "$app/App" -verify_arch arm64
           lipo "$app/Frameworks/NodeMobile.framework/NodeMobile" -verify_arch arm64
+          echo "Archived Anycord for iPhone and iPad with iOS SDK $sdk." >> "$GITHUB_STEP_SUMMARY"
           ditto -c -k --keepParent "$archive" "$RUNNER_TEMP/Anycord-ios-device.xcarchive.zip"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

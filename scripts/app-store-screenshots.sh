@@ -47,5 +47,5 @@ capture() (
   asc screenshots validate --path "$dir" --device-type "$slot" | tee "$work/$slot.json"
 )
 
-capture 'iPhone (17|16) Pro Max' IPHONE_69 3
+capture '^iPhone [0-9]+ Pro Max$' IPHONE_69 3
 capture 'iPad Pro 13-inch' IPAD_PRO_3GEN_129 2

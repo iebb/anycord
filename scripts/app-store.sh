@@ -41,7 +41,7 @@ if [[ "$1" == check ]]; then
   exit 0
 fi
 
-[[ "$1" == submit && "$OPERATION" == submit ]]
+[[ "$1" == "$OPERATION" && ( "$1" == upload || "$1" == submit ) ]]
 : "${STORE_APP_ID:?Kitta app record missing}"
 target=(--app "$STORE_APP_ID" --version "$version" --platform IOS)
 asc builds list "${target[@]}" --build-number "$build" --processing-state all > "$work/builds.json"
@@ -79,10 +79,21 @@ if jq -e '.data | length == 0' "$work/builds.json" > /dev/null; then
   test "$(plutil -extract CFBundleIdentifier raw "$signed/Info.plist")" = "$bundle"
   test "$(plutil -extract CFBundleVersion raw "$signed/Info.plist")" = "$build"
   test "$(plutil -extract CFBundleShortVersionString raw "$signed/Info.plist")" = "$version"
+  executable=$(plutil -extract CFBundleExecutable raw "$signed/Info.plist")
+  sdk=$(xcrun vtool -arch arm64 -show-build "$signed/$executable" | awk '$1 == "sdk" {print $2}')
+  if ! [[ "$sdk" =~ ^[0-9]+([.][0-9]+)*$ ]] || (( ${sdk%%.*} < 27 )); then
+    echo "::error::The signed iOS executable reports SDK '$sdk'. Rebuild with iOS SDK 27 or later before uploading."
+    exit 1
+  fi
   asc builds upload --app "$STORE_APP_ID" --ipa "$ipa" --if-exists skip --wait
+  echo "Uploaded Anycord $version ($build), built with iOS SDK $sdk." >> "$GITHUB_STEP_SUMMARY"
 fi
 
 asc builds wait "${target[@]}" --build-number "$build" --timeout 35m --fail-on-invalid
+if [[ "$OPERATION" == upload ]]; then
+  echo "Apple processed Anycord $version ($build)." | tee -a "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
 asc versions list "${target[@]}" --include build > "$work/versions.json"
 state=$(jq -r '.data[0].attributes | .appVersionState // .appStoreState // empty' "$work/versions.json")
 case "$state" in
