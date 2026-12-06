@@ -7,6 +7,9 @@ let local;
 let window;
 let appOrigin;
 const root = path.join(__dirname, '..');
+const appIcon = process.platform === 'darwin'
+  ? path.join(__dirname, 'Anycord-mac.png')
+  : path.join(root, 'dist', 'icon-192.png');
 
 function hostedUrl(value) {
   const url = new URL(value);
@@ -30,7 +33,7 @@ function openWindow() {
       : { titleBarOverlay: { color: '#121214', symbolColor: '#b5b5bd', height: 32 } }),
     autoHideMenuBar: true,
     title: 'Anycord',
-    icon: path.join(root, 'dist', 'icon-192.png'),
+    icon: appIcon,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:anycord' },
   });
   const external = value => {
@@ -86,7 +89,7 @@ else {
       window.setBackgroundColor(color);
       if (process.platform !== 'darwin') window.setTitleBarOverlay({ color, symbolColor: light ? '#4e5058' : '#b5b5bd' });
     });
-    if (process.platform === 'darwin') app.dock.setIcon(path.join(root, 'dist', 'icon-512.png'));
+    if (process.platform === 'darwin') app.dock.setIcon(appIcon);
     if (!app.isPackaged) {
       try { loadEnvFile(path.join(root, '.env')); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }

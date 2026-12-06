@@ -33,12 +33,12 @@ jobs:
             exit 0
           fi
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
-          Anycord now opens Telegram groups without topics directly from the left sidebar. Telegram forum topics continue to appear as channels.
+          Anycord’s macOS icon now sits at the same visual size as neighboring rounded-square icons in the Dock. Finder uses the same inset artwork.
 
           - Edit your Telegram name, username, bio, and avatar in User Settings.
           - Choose a light, dark, onyx, or system theme. Adjust message density, font size, spacing, previews, timestamp format, and accessibility. Desktop and mobile apps keep preferences across restarts.
           - Select call devices, resolution, voice processing, and microphone and deafen defaults in Voice & Video.
-          - macOS uses Anycord’s blurple icon in Finder and the Dock. Both native builds check the artwork macOS resolves for the extracted app while it runs.
+          - Open Telegram groups without topics directly from the left sidebar. Telegram forum topics appear as channels.
           - Official native builds include Telegram application defaults. Sign in using your phone or a QR code, or select **Use my own API credentials**.
           - Calls use Opus, echo cancellation, noise suppression, and adaptive camera video. Join from the channel header and turn on the microphone or camera as needed.
           - Desktop clients can connect directly to Telegram through their embedded loopback server. Run with `--direct` to select it when a hosted server is configured.
