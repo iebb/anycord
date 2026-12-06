@@ -22,10 +22,21 @@ observe welcome 'Use QR code'
 grep -Fqi 'Direct to Telegram' "$dir/welcome.txt"
 if ! axe tap --udid "$udid" --label 'Log In' --wait-timeout 3; then
   # Use the rendered Log In label when WebKit coalesces its accessibility elements.
-  point=$(tesseract "$dir/welcome.png" stdout -l eng --psm 11 tsv 2>/dev/null | awk -F '\t' -v scale="$scale" '
-    tolower($12) == "log" || tolower($12) == "login" {print int(($7+$9/2)/scale), int(($8+$10/2)/scale); exit}')
+  tesseract "$dir/welcome.png" "$dir/buttons" -l eng --psm 11 tsv 2>/dev/null
+  point=$(awk -F '\t' -v scale="$scale" '
+    tolower($12) == "log" || tolower($12) == "login" {
+      print int(($7+$9/2)/scale), int(($8+$10/2)/scale); found=1; exit
+    }
+    tolower($12) == "qr" {
+      # The QR button is immediately below the 50-point Log In button with an 8-point gap.
+      x=int(($7+$9/2)/scale); y=int(($8+$10/2)/scale-58)
+    }
+    END {if (!found && x>0 && y>0) print x, y}' "$dir/buttons.tsv")
+  if [[ ! "$point" =~ ^[0-9]+[[:space:]][0-9]+$ ]]; then
+    echo "Could not locate the login buttons on the simulator." >&2
+    exit 1
+  fi
   read -r x y <<< "$point"
-  test -n "$x" && test -n "$y"
   axe tap --udid "$udid" -x "$x" -y "$y"
 fi
 observe login 'Welcome back'
