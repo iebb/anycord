@@ -9,7 +9,10 @@ on:
       - ios/**
       - mobile/**
       - scripts/build-mobile.mjs
-      - scripts/check-ios-screen.swift
+      - scripts/ios-signin-check.sh
+      - src/**
+      - public/**
+      - index.html
       - package-lock.json
   workflow_dispatch:
     inputs:
@@ -120,6 +123,13 @@ jobs:
             ${{ runner.temp }}/ios-screens/*.png
           if-no-files-found: ignore
           retention-days: 3
+      - name: Save the iPhone welcome and login screens
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Anycord-iPhone-screens
+          path: ${{ runner.temp }}/ios-screens/*.png
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Archive the physical iPhone client for signing in Xcode
         run: |
           sdk=$(xcrun --sdk iphoneos --show-sdk-version)
