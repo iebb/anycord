@@ -95,7 +95,7 @@ fi
 asc builds wait "${target[@]}" --build-number "$build" --timeout 35m --fail-on-invalid
 if [[ "$OPERATION" == upload ]]; then
   if (( build >= 7 )); then
-    asc builds list "${target[@]}" --build-number "$build" --processing-state all > "$work/processed.json"
+    asc builds list "${target[@]}" --build-number "$build" --processing-state all --fields version,processingState,usesNonExemptEncryption > "$work/processed.json"
     build_id=$(jq -er --arg build "$build" '.data[] | select(.attributes.version == $build and .attributes.processingState == "VALID" and .attributes.usesNonExemptEncryption == false) | .id' "$work/processed.json")
     asc testflight beta-groups list --app "$STORE_APP_ID" --internal --paginate > "$work/internal-groups.json"
     # Apple distributes to automatic groups. A manual internal group can be selected by ID.

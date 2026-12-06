@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { ArrowLeft, ChevronRight, LoaderCircle, Settings2 } from 'lucide-react';
 import { request } from './api.js';
 import { ErrorText, IconButton } from './ui.jsx';
@@ -101,6 +101,12 @@ export function SignIn({ status, offline, expired, connection, openConnection, o
   const pending = status && !['signed-out', 'error'].includes(status.stage);
   const [method, setMethod] = useState(null);
   const form = (method || pending) && status && !offline;
+  useLayoutEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const styles = getComputedStyle(document.documentElement);
+    meta?.setAttribute('content', form ? styles.getPropertyValue('--chat').trim() : '#181847');
+    return () => meta?.setAttribute('content', styles.getPropertyValue('--chrome').trim());
+  }, [Boolean(form)]);
   return <div className="auth-shell">
     <header className="topbar auth-title"><span className="top-context">Anycord</span></header>
     {form ? <LoginForm initial={status} method={method || 'phone'} onSignedIn={onSignedIn} openConnection={openConnection}
