@@ -1,0 +1,34 @@
+name: AnycordScreenCheck
+options:
+  deploymentTarget:
+    iOS: '15.0'
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  ScreenHost:
+    type: application
+    platform: iOS
+    sources: [Host.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: chat.anycord.qa.host
+  Screens:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Screens.swift, TapPoint.plist]
+    dependencies:
+      - target: ScreenHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: chat.anycord.qa.screens
+        TEST_TARGET_NAME: ScreenHost
+schemes:
+  AnycordScreenCheck:
+    build:
+      targets:
+        ScreenHost: all
+        Screens: [test]
+    test:
+      targets: [Screens]

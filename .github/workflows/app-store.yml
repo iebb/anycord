@@ -102,7 +102,6 @@ jobs:
           chmod +x tools/asc
           if [[ "$OPERATION" != upload ]]; then
             command -v tesseract >/dev/null || brew install tesseract
-            bash "$GITHUB_WORKSPACE/scripts/install-simulator-axe.sh" "$PWD/tools"
           fi
           echo "$PWD/tools" >> "$GITHUB_PATH"
       - name: Check Kitta credentials and app record

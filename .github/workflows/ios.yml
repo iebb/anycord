@@ -10,7 +10,7 @@ on:
       - mobile/**
       - scripts/build-mobile.mjs
       - scripts/ios-signin-check.sh
-      - scripts/install-simulator-axe.sh
+      - scripts/ios-ui/**
       - src/**
       - public/**
       - index.html
@@ -41,7 +41,7 @@ permissions:
 jobs:
   ios:
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -106,9 +106,7 @@ jobs:
             test_scripts="$GITHUB_WORKSPACE/scripts"
             if [[ -d .workflow-tools/scripts ]]; then test_scripts="$GITHUB_WORKSPACE/.workflow-tools/scripts"; fi
             if [[ -f src/SignIn.jsx ]]; then
-              tools="$RUNNER_TEMP/simulator-tools"
-              bash "$test_scripts/install-simulator-axe.sh" "$tools"
-              PATH="$tools:$PATH" bash "$test_scripts/ios-signin-check.sh" "$device" "$RUNNER_TEMP/ios-screens" 3
+              bash "$test_scripts/ios-signin-check.sh" "$device" "$RUNNER_TEMP/ios-screens" 3
               cp "$RUNNER_TEMP/ios-screens/welcome.png" "$screen"
             else
               for attempt in {1..15}; do

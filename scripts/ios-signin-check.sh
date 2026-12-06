@@ -20,24 +20,35 @@ observe() {
 
 observe welcome 'Use QR code'
 grep -Fqi 'Direct to Telegram' "$dir/welcome.txt"
-if ! axe tap --udid "$udid" --label 'Log In' --wait-timeout 3; then
-  # Use the rendered Log In label when WebKit coalesces its accessibility elements.
-  tesseract "$dir/welcome.png" "$dir/buttons" -l eng --psm 11 tsv 2>/dev/null
-  point=$(awk -F '\t' -v scale="$scale" '
-    tolower($12) == "log" || tolower($12) == "login" {
-      print int(($7+$9/2)/scale), int(($8+$10/2)/scale); found=1; exit
-    }
-    tolower($12) == "qr" {
-      # The QR button is immediately below the 50-point Log In button with an 8-point gap.
-      x=int(($7+$9/2)/scale); y=int(($8+$10/2)/scale-58)
-    }
-    END {if (!found && x>0 && y>0) print x, y}' "$dir/buttons.tsv")
-  if [[ ! "$point" =~ ^[0-9]+[[:space:]][0-9]+$ ]]; then
-    echo "Could not locate the login buttons on the simulator." >&2
-    exit 1
-  fi
-  read -r x y <<< "$point"
-  axe tap --udid "$udid" -x "$x" -y "$y"
+# Read the button position from the installed app. XCUITest also tries its accessibility name.
+tesseract "$dir/welcome.png" "$dir/buttons" -l eng --psm 11 tsv 2>/dev/null
+point=$(awk -F '\t' -v scale="$scale" '
+  tolower($12) == "log" || tolower($12) == "login" {
+    print int(($7+$9/2)/scale), int(($8+$10/2)/scale); found=1; exit
+  }
+  tolower($12) == "qr" {
+    # The QR button sits below the 50-point login button and an 8-point gap.
+    x=int(($7+$9/2)/scale); y=int(($8+$10/2)/scale-58)
+  }
+  END {if (!found && x>0 && y>0) print x, y}' "$dir/buttons.tsv")
+if [[ ! "$point" =~ ^[0-9]+[[:space:]][0-9]+$ ]]; then
+  echo "Could not locate the login buttons on the simulator." >&2
+  exit 1
 fi
-observe login 'Welcome back'
+read -r x y <<< "$point"
+harness="$dir/harness"
+mkdir -p "$harness"
+cp "$(dirname "$0")"/ios-ui/* "$harness/"
+plutil -create xml1 "$harness/TapPoint.plist"
+plutil -insert x -integer "$x" "$harness/TapPoint.plist"
+plutil -insert y -integer "$y" "$harness/TapPoint.plist"
+command -v xcodegen >/dev/null || brew install xcodegen
+xcodegen generate --spec "$harness/project.yml" --project "$harness"
+xcodebuild test -project "$harness/AnycordScreenCheck.xcodeproj" -scheme AnycordScreenCheck \
+  -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO \
+  -derivedDataPath "$dir/Derived" CODE_SIGN_IDENTITY=-
+container=$(xcrun simctl get_app_container "$udid" chat.anycord.qa.screens.xctrunner data)
+cp "$container/Documents/Anycord-login.png" "$dir/login.png"
+tesseract "$dir/login.png" "$dir/login" -l eng --psm 11 2>/dev/null
+grep -Fqi 'Welcome back' "$dir/login.txt"
 grep -Fqi 'Phone number' "$dir/login.txt"
