@@ -4,7 +4,7 @@ set -euo pipefail
 work="$RUNNER_TEMP/store"
 mkdir -p "$work/listing"
 cp app-store/en-US.json "$work/listing/"
-xcrun simctl list devices available -j > "$work/devices.json"
+xcrun simctl list -j > "$work/devices.json"
 swiftc scripts/app-store-screen.swift -o "$work/read-screen"
 
 observe() {
@@ -23,10 +23,12 @@ capture() (
   local pattern=$1 slot=$2 scale=$3 udid dir point x y
   dir="$work/listing/$slot"
   udid=$(jq -er --arg pattern "$pattern" '
-    [.devices | to_entries[] | select(.key | contains(".iOS-"))
-     | . as $runtime | .value[] | select(.name | test($pattern))
-     | {udid, runtime: ($runtime.key | split("iOS-")[1] | split("-") | map(tonumber))}]
-    | sort_by(.runtime) | last.udid // error("Required store simulator is unavailable")' "$work/devices.json")
+    .devices as $devices |
+    [.runtimes[] | select(.isAvailable and (.identifier | contains(".iOS-")))]
+    | sort_by(.version | split(".") | map(tonumber)) | reverse
+    | first(.[] | $devices[.identifier][]?
+      | select(.isAvailable and (.name | test($pattern))) | .udid)
+    // error("Required store simulator is unavailable")' "$work/devices.json")
   mkdir -p "$dir"
   trap 'xcrun simctl shutdown "$udid" > /dev/null 2>&1 || true' EXIT
   xcrun simctl bootstatus "$udid" -b

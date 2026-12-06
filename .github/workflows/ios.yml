@@ -70,12 +70,12 @@ jobs:
         env:
           ANYCORD_SERVER_URL: ${{ inputs.server_url }}
         run: |
-          device=$(xcrun simctl list devices available -j | jq -r '
-            .devices | to_entries |
-            map(select(.key | contains(".iOS-"))) |
-            sort_by(.key | split("-")[1:] | map(tonumber)) |
-            reverse |
-            [.[].value[] | select(.name | startswith("iPhone"))][0].udid // empty
+          device=$(xcrun simctl list -j | jq -r '
+            .devices as $devices |
+            [.runtimes[] | select(.isAvailable and (.identifier | contains(".iOS-")))]
+            | sort_by(.version | split(".") | map(tonumber)) | reverse
+            | first(.[] | $devices[.identifier][]?
+              | select(.isAvailable and (.name | startswith("iPhone"))) | .udid) // empty
           ')
           if [ -z "$device" ]; then
             echo "::error::No iPhone simulator is available."
