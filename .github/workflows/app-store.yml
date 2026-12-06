@@ -102,9 +102,7 @@ jobs:
           chmod +x tools/asc
           if [[ "$OPERATION" != upload ]]; then
             command -v tesseract >/dev/null || brew install tesseract
-            curl -fsSL --retry 3 'https://github.com/cameroncooke/AXe/releases/download/v2.2.0/AXe-macOS-homebrew-v2.2.0.tar.gz' -o axe.tar.gz
-            printf '%s\n' '66a8696752fe14266a111a231510ac233ce113ba39585aecf945b1e93ee899c1  axe.tar.gz' | shasum -a 256 -c -
-            tar -xzf axe.tar.gz -C tools
+            bash "$GITHUB_WORKSPACE/scripts/install-simulator-axe.sh" "$PWD/tools"
           fi
           echo "$PWD/tools" >> "$GITHUB_PATH"
       - name: Check Kitta credentials and app record

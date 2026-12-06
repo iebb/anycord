@@ -10,6 +10,7 @@ on:
       - mobile/**
       - scripts/build-mobile.mjs
       - scripts/ios-signin-check.sh
+      - scripts/install-simulator-axe.sh
       - src/**
       - public/**
       - index.html
@@ -96,9 +97,7 @@ jobs:
             command -v tesseract >/dev/null || brew install tesseract
             if [[ -f scripts/ios-signin-check.sh ]]; then
               tools="$RUNNER_TEMP/simulator-tools"
-              mkdir -p "$tools"
-              curl -fsSL --retry 3 'https://github.com/cameroncooke/AXe/releases/download/v2.2.0/AXe-macOS-homebrew-v2.2.0.tar.gz' -o "$tools/axe.tar.gz"
-              (cd "$tools" && printf '%s\n' '66a8696752fe14266a111a231510ac233ce113ba39585aecf945b1e93ee899c1  axe.tar.gz' | shasum -a 256 -c - && tar -xzf axe.tar.gz)
+              bash scripts/install-simulator-axe.sh "$tools"
               PATH="$tools:$PATH" bash scripts/ios-signin-check.sh "$device" "$RUNNER_TEMP/ios-screens" 3
               cp "$RUNNER_TEMP/ios-screens/welcome.png" "$screen"
             else
