@@ -53,3 +53,31 @@ cp "$dir/attachments/$filename" "$dir/login.png"
 tesseract "$dir/login.png" "$dir/login" -l eng --psm 11 2>/dev/null
 grep -Fqi 'Welcome back' "$dir/login.txt"
 grep -Fqi 'Phone number' "$dir/login.txt"
+
+if [[ -f scripts/iphone-reference-server.mjs && -f "$harness/capture.js" ]]; then
+  node scripts/iphone-reference-server.mjs dist-mobile/nodejs/www "$dir/port" > "$dir/fixture.log" 2>&1 &
+  fixture_pid=$!
+  trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
+  for attempt in {1..15}; do [[ -s "$dir/port" ]] && break; sleep 1; done
+  origin="http://127.0.0.1:$(cat "$dir/port")"
+  xcrun simctl install "$udid" "$dir/Derived/Build/Products/Debug-iphonesimulator/ScreenHost.app"
+  xcrun simctl status_bar "$udid" override --time '9:46' --dataNetwork wifi --wifiBars 3 --cellularBars 4 --batteryState discharging --batteryLevel 24
+  for screen in channels messages chat; do
+    xcrun simctl terminate "$udid" chat.anycord.qa.host 2>/dev/null || true
+    SIMCTL_CHILD_ANYCORD_CAPTURE_URL="$origin/?screen=$screen" xcrun simctl launch "$udid" chat.anycord.qa.host
+    for attempt in {1..75}; do
+      curl -fs "$origin/ready/$screen" >/dev/null && break
+      sleep 1
+    done
+    xcrun simctl io "$udid" screenshot "$dir/$screen.png"
+    if ! curl -fs "$origin/ready/$screen" >/dev/null; then
+      cat "$dir/fixture.log" >&2
+      echo "The signed-in $screen screen did not finish rendering." >&2
+      exit 1
+    fi
+    tesseract "$dir/$screen.png" "$dir/$screen" -l eng --psm 11 2>/dev/null
+  done
+  grep -Fqi 'Community' "$dir/channels.txt"
+  grep -Fqi 'Add Friends' "$dir/messages.txt"
+  grep -Eiq 'bring the prints|studio!' "$dir/chat.txt"
+fi

@@ -1,0 +1,31 @@
+// Loopback-only API fixture for the simulator's separate screen-test target.
+import express from 'express';
+import { readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { workspaceFixture } from '../test/support/workspace.mjs';
+
+const directory = resolve(process.argv[2]);
+const portFile = process.argv[3];
+const html = await readFile(resolve(directory, 'index.html'), 'utf8');
+const app = express();
+const ready = new Set();
+let fixture = workspaceFixture({ signedIn: true });
+app.use(express.json());
+app.get('/', (req, res) => {
+  fixture = workspaceFixture({ signedIn: true });
+  ready.delete(req.query.screen);
+  res.type('html').send(html.replace('</body>', '<script src="/capture.js" defer></script></body>'));
+});
+app.use('/api', (req, res) => {
+  const result = fixture.respond(req.method, new URL(req.originalUrl, 'http://127.0.0.1'), req.body || {});
+  res.status(result.status || 200);
+  if (result.json) res.json(result.json);
+  else res.type(result.contentType || 'text/plain').send(result.body);
+});
+app.get('/capture.js', (_req, res) => res.sendFile(resolve('scripts/ios-ui/capture.js')));
+app.post('/ready/:screen', (req, res) => { ready.add(req.params.screen); res.sendStatus(204); });
+app.get('/ready/:screen', (req, res) => res.sendStatus(ready.has(req.params.screen) ? 204 : 404));
+app.use(express.static(directory));
+const server = app.listen(0, '127.0.0.1', async () => {
+  await writeFile(portFile, String(server.address().port));
+});

@@ -1,8 +1,9 @@
 import { useRef } from 'react';
-import { Bell, Phone } from 'lucide-react';
+import { Bell, ChevronDown, Phone } from 'lucide-react';
 import { Avatar, IconButton } from './ui.jsx';
+import { UnreadBadge } from './ConversationList.jsx';
 
-export function YouBar({ user, profile, settings, notifications, switchView, activeCall }) {
+export function YouBar({ user, unread, profile, settings, notifications, switchView, activeCall }) {
   const gesture = useRef(null);
   const suppressClick = useRef(false);
   function start(event) {
@@ -25,9 +26,9 @@ export function YouBar({ user, profile, settings, notifications, switchView, act
   return <nav className="you-bar" aria-label="Your account">
     <button className="you-profile" aria-label="Open your profile" onPointerDown={start} onPointerUp={end}
       onPointerCancel={() => { gesture.current = null; }} onClick={() => { if (!suppressClick.current) profile(); suppressClick.current = false; }}>
-      <Avatar user={user} presence /><span><strong>{user.name}</strong><small>{user.online ? 'Online' : user.username ? '@' + user.username : 'Telegram account'}</small></span>
+      <Avatar user={user} presence /><span className="you-identity"><strong>{user.name}<ChevronDown size={14} /></strong><small>{user.online ? 'Online' : user.username ? '@' + user.username : 'Telegram account'}</small></span>
     </button>
     {activeCall && <IconButton label="Open active call" onClick={activeCall}><Phone /></IconButton>}
-    <IconButton label="Notifications" onClick={notifications}><Bell size={23} /></IconButton>
+    <IconButton className="you-notifications" label="Notifications" onClick={notifications}><Bell size={20} /><UnreadBadge count={unread} /></IconButton>
   </nav>;
 }

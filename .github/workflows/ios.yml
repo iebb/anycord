@@ -10,6 +10,8 @@ on:
       - mobile/**
       - scripts/build-mobile.mjs
       - scripts/ios-signin-check.sh
+      - scripts/iphone-reference-server.mjs
+      - test/support/workspace.mjs
       - scripts/ios-ui/**
       - src/**
       - public/**
@@ -41,7 +43,7 @@ permissions:
 jobs:
   ios:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -130,7 +132,7 @@ jobs:
             ${{ runner.temp }}/ios-screens/*.png
           if-no-files-found: ignore
           retention-days: 3
-      - name: Save the iPhone welcome and login screens
+      - name: Save the iPhone login and workspace screens
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: Anycord-iPhone-screens

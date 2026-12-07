@@ -1,10 +1,12 @@
 import { ConnectionSettings, connectionLabels } from './ConnectionSettings.jsx';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, CircleHelp, ClipboardList, Compass, Gem, Hash, HeadphoneOff, Headphones, House, Inbox, LockKeyhole, LogOut, Menu, MessageCircle, Search, Mic, MicOff, Phone, Plus, RefreshCw, Settings, Shield, UserPlus, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Compass, Gem, Hash, HeadphoneOff, Headphones, House, Inbox, LockKeyhole, LogOut, Mail, Menu, MessageCircle, Search, Mic, MicOff, Phone, Plus, RefreshCw, Settings, Shield, UserPlus, UsersRound } from 'lucide-react';
 import { live, request } from './api.js';
 import { SignIn } from './SignIn.jsx';
 import { YouBar } from './YouBar.jsx';
 import { Channel } from './Channel.jsx';
+import { badgeCount, ConversationList, DirectDialog, UnreadBadge } from './ConversationList.jsx';
+import { isConversation } from '../server/conversations.js';
 import { UserSettings } from './UserSettings.jsx';
 import { usePreferences } from './Preferences.jsx';
 import { AuditLog, BannedMembers, Members } from './Members.jsx';
@@ -19,7 +21,7 @@ function Switcher({ groups, topics, chooseServer, chooseTopic, close }) {
   const channels = topics.filter(item => item.name.toLowerCase().includes(name))
     .map(item => ({ id: 'channel-' + item.id, label: item.name, channel: true, select: () => chooseTopic(item.id) }));
   const servers = query.startsWith('#') ? [] : groups.filter(item => item.name.toLowerCase().includes(name))
-    .map(item => ({ id: 'server-' + item.id, label: item.name, groupChat: item.kind === 'group', select: () => chooseServer(item.id) }));
+    .map(item => ({ id: 'server-' + item.id, label: item.name, groupChat: isConversation(item), select: () => chooseServer(item.id) }));
   const results = [...channels, ...servers].slice(0, 40);
   const selected = results[index];
   const open = (item) => { item.select(); close(); };
@@ -187,9 +189,20 @@ function Workspace({ api, user, onProfile, openConnection, signOut, onSessionErr
   const [history, setHistory] = useState({ entries: [], index: -1 });
   const tabs = useRef(new Map());
   const group = groups.find(item => item.id === groupId);
-  const regular = group?.kind === 'group';
-  const forums = groups.filter(item => item.kind !== 'group');
-  const chats = groups.filter(item => item.kind === 'group');
+  const regular = isConversation(group);
+  const direct = group?.kind === 'direct';
+  const forums = groups.filter(item => !isConversation(item));
+  const chats = groups.filter(item => item.kind === 'direct' || (preferences.showGroups && item.kind === 'group'))
+    .sort((a, b) => (b.lastDate || 0) - (a.lastDate || 0));
+  const canInvite = group && !direct && (group.canInvite || group.username);
+  const [summary, setSummary] = useState(null);
+  const memberCount = group?.memberCount ?? (summary?.id === groupId ? summary.count : null);
+  useEffect(() => {
+    if (!compact || !mobileNav || messagesHome || !groupId || regular || group?.memberCount != null) return;
+    let active = true;
+    api.summary(groupId).then(value => { if (active) setSummary({ id: groupId, count: value.memberCount }); }, () => {});
+    return () => { active = false; };
+  }, [api, compact, mobileNav, messagesHome, groupId, group?.memberCount, regular]);
   const lastChat = useRef('');
   const topic = topics.find(item => item.id === topicId);
   const activeGroupId = useRef(groupId);
@@ -214,7 +227,7 @@ function Workspace({ api, user, onProfile, openConnection, signOut, onSessionErr
       setGroups(next);
       setGroupId(existing => {
         if (select && next.some(item => item.id === select)) return select;
-        return next.some(item => item.id === existing) ? existing : (next.find(item => item.kind !== 'group') || next[0])?.id || '';
+        return next.some(item => item.id === existing) ? existing : (next.find(item => !isConversation(item)) || next[0])?.id || '';
       });
     } catch (problem) { if (version === groupGeneration.current && (!background || problem.status === 401)) handleError(problem); }
     finally {
@@ -290,8 +303,7 @@ function Workspace({ api, user, onProfile, openConnection, signOut, onSessionErr
     return () => { clearInterval(interval); generation.current += 1; };
   }, [groupId, fetchTopics]);
 
-  const choose = selected => {
-    const chat = groups.some(item => item.id === selected && item.kind === 'group');
+  const choose = (selected, chat = isConversation(groups.find(item => item.id === selected))) => {
     if (chat) lastChat.current = selected;
     setMessagesHome(chat);
     setMobileNav(!chat); setMenu(false);
@@ -334,8 +346,11 @@ function Workspace({ api, user, onProfile, openConnection, signOut, onSessionErr
   }
   const markRead = id => {
     if (activeGroupId.current !== groupId) return;
-    setTopics(previous => previous.map(item => item.id === id && item.unread ? { ...item, unread: 0 } : item));
-    if (regular) setGroups(previous => previous.map(item => item.id === groupId ? { ...item, unread: 0 } : item));
+    const read = topics.find(item => item.id === id);
+    setTopics(previous => previous.map(item => item.id === id && item.unread ? { ...item, unread: 0, mentions: 0 } : item));
+    setGroups(previous => previous.map(item => item.id === groupId ? { ...item,
+      unread: regular ? 0 : Math.max(0, (item.unread || 0) - (read?.unread || 0)),
+      mentions: regular ? 0 : Math.max(0, (item.mentions || 0) - (read?.mentions || 0)) } : item));
   };
   const setTopicMute = (id, mutedUntil) => {
     if (activeGroupId.current !== groupId) return;
@@ -343,14 +358,38 @@ function Workspace({ api, user, onProfile, openConnection, signOut, onSessionErr
     if (regular) setGroups(previous => previous.map(item => item.id === groupId ? { ...item, mutedUntil } : item));
   };
 
-  const showMessages = compact && preferences.showGroups && (messagesHome || regular);
+  const showMessages = compact && (messagesHome || regular || (!groupsLoading && !forums.length));
+  const notifications = groups.reduce((sum, item) => sum + badgeCount(item), 0);
+  const unreadChats = chats.filter(item => item.unread > 0 && !(item.mutedUntil > Date.now()));
+  function openResolved(chat) {
+    setGroups(previous => [chat, ...previous.filter(item => item.id !== chat.id)]);
+    choose(chat.id, true); setDialog('');
+  }
+  function updatePreview(item) {
+    if (!regular || !item) return;
+    const content = item.text || (item.attachment?.voice ? 'Voice message' : item.attachment?.name);
+    if (content) setGroups(previous => previous.map(entry => entry.id === groupId && item.date >= (entry.lastDate || 0) ?
+      { ...entry, preview: (item.own ? 'You' : item.author.name) + ': ' + content, lastDate: item.date } : entry));
+  }
+  function topicRow(item) {
+    const unread = item.mutedUntil > Date.now() ? 0 : item.unread;
+    const selected = topicId === item.id;
+    return <div className={`topic-row ${selected ? 'selected' : ''} ${unread ? 'unread' : ''}`} key={item.id}><button
+      className="topic-button"
+      aria-current={topicId === item.id ? 'page' : undefined} onClick={() => chooseTopic(item.id)}>
+      <span className="topic-glyph"><Hash size={19} />{item.closed && <LockKeyhole size={9} />}</span><span>{item.icon && !item.name.startsWith(item.icon) && item.icon + ' '}{item.name}</span>
+    </button>{compact && <UnreadBadge count={badgeCount(item)} />}{selected && <div className="topic-actions">
+      {(group.canInvite || group.username) && <IconButton label="Invite to channel" onClick={() => setDialog('invite')}><UserPlus size={15} /></IconButton>}
+      {group.canManage && <IconButton label="Edit channel" onClick={() => setDialog('manage')}><Settings size={15} /></IconButton>}
+    </div>}</div>;
+  }
   function openMessages() {
     if (compact) { setMessagesHome(true); setMobileNav(true); setMenu(false); return; }
     const target = chats.find(item => item.id === lastChat.current) || chats[0];
     if (target) choose(target.id);
   }
   return <>
-    <div className="surface" onTouchStart={event => {
+    <div className={'surface' + (compact && mobileNav ? ' browsing' : '')} onTouchStart={event => {
       const touch = event.touches[0];
       swipe.current = compact && !mobileNav && event.touches.length === 1 && touch.clientX < 35 ? [touch.clientX, touch.clientY] : null;
     }} onTouchEnd={event => {
@@ -377,12 +416,12 @@ function Workspace({ api, user, onProfile, openConnection, signOut, onSessionErr
         <div className={`navigation ${mobileNav ? 'mobile-visible' : ''}`}>
           <nav className="server-rail" aria-label="Servers">
             <div className="server-list">
-              {preferences.showGroups && (compact || chats.length > 0) && <>
-                <button className={`server-button group-home ${showMessages || regular ? 'selected' : ''}`} aria-label="Group chats" title="Group chats" aria-pressed={Boolean(showMessages || regular)} onClick={openMessages}>
+              {(compact || chats.length > 0) && <>
+                <button className={`server-button group-home ${showMessages || regular ? 'selected' : ''}`} aria-label="Messages" title="Messages" aria-pressed={Boolean(showMessages || regular)} onClick={openMessages}>
                   <span className="server-mark"><MessageCircle size={23} /></span></button><div className="rail-divider" />
               </>}
-              {forums.map(item => <button key={item.id} className={`server-button ${groupId === item.id && !showMessages ? 'selected' : ''}`} aria-label={item.name}
-                title={item.name} aria-pressed={groupId === item.id && !showMessages} onClick={() => choose(item.id)}><ServerMark group={item} /></button>)}
+              {forums.map(item => <button key={item.id} className={`server-button ${groupId === item.id && !showMessages ? 'selected' : ''} ${item.unread && !(item.mutedUntil > Date.now()) ? 'unread' : ''}`} aria-label={item.name}
+                title={item.name} aria-pressed={groupId === item.id && !showMessages} onClick={() => choose(item.id)}><ServerMark group={item} /><UnreadBadge count={badgeCount(item)} /></button>)}
               {groups.length > 0 && <div className="rail-divider" />}
               <IconButton className="rail-add" label="Add a server" onClick={() => setDialog('add-server')}><Plus size={22} /></IconButton>
               <IconButton className="rail-add" label="Refresh servers" onClick={() => fetchGroups(true)}><RefreshCw size={17} /></IconButton>
@@ -390,10 +429,13 @@ function Workspace({ api, user, onProfile, openConnection, signOut, onSessionErr
           </nav>
           <aside className="topic-sidebar" aria-label="Channels">
             <div className="server-header">
-              {showMessages ? <strong className="server-heading">Messages</strong> : <button className="server-heading" onClick={() => setMenu(!menu)} aria-expanded={menu} disabled={!group}><House size={17} /><span>{group?.name || 'Servers'}</span><ChevronDown size={15} /></button>}
-              {group && !showMessages && (group.canInvite || group.username) && <IconButton label="Invite people" onClick={() => setDialog('invite')}><UserPlus size={19} /></IconButton>}
+              {showMessages ? <strong className="server-heading">Messages</strong> : <button className="server-heading" onClick={() => setMenu(!menu)} aria-expanded={menu} disabled={!group}>
+                <House size={17} /><span>{group?.name || 'Servers'}</span>{compact ? <ChevronRight size={14} /> : <ChevronDown size={15} />}</button>}
+              {!compact && !showMessages && canInvite && <IconButton label="Invite people" onClick={() => setDialog('invite')}><UserPlus size={19} /></IconButton>}
               {menu && group && <><div className="menu-dismiss" onClick={() => setMenu(false)} /><div className="popup server-menu">
-                {(group.canInvite || group.username) && <button onClick={() => { setMenu(false); setDialog('invite'); }}><UserPlus size={16} /> Invite people</button>}
+                {canInvite && <button onClick={() => { setMenu(false); setDialog('invite'); }}><UserPlus size={16} /> Invite people</button>}
+                {compact && !regular && <button onClick={() => { setMenu(false); showMembers(); }}><UsersRound size={16} /> Members</button>}
+                {compact && !regular && <button onClick={() => { setMenu(false); setDialog('boosts'); }}><Gem size={16} /> Server Boosts</button>}
                 {group.canManage && <button onClick={() => { setMenu(false); setDialog('create'); }}><Plus size={16} /> Create channel</button>}
                 {group.canModerate && <button onClick={() => { setMenu(false); setDialog('bans'); }}><Shield size={16} /> Server Bans</button>}
                 {group.canViewAudit && <button onClick={() => { setMenu(false); setDialog('audit'); }}><ClipboardList size={16} /> Audit Log</button>}
@@ -401,40 +443,42 @@ function Workspace({ api, user, onProfile, openConnection, signOut, onSessionErr
                 {group.canLeave && <button className="red" onClick={() => { setMenu(false); setDialog('leave'); }}><LogOut size={16} /> {regular ? 'Leave group' : 'Leave server'}</button>}
               </div></>}
             </div>
-            <button className="phone-only mobile-search" onClick={() => setDialog('switcher')}><Search size={16} />Search</button>
+            {compact && (showMessages ? <div className="mobile-toolbar dm-toolbar">
+              <IconButton label="Search conversations" onClick={() => setDialog('find-chat')}><Search /></IconButton>
+              <button className="mail-action" aria-label="Unread conversations" onClick={() => setDialog('unread-chats')}><Mail size={18} />{unreadChats.length > 0 && <span>{unreadChats.length > 99 ? '99+' : unreadChats.length}</span>}</button>
+              <button className="toolbar-wide" onClick={() => setDialog('friends')}><UserPlus size={18} />Add Friends</button>
+              <IconButton className="new-dm" label="New message" onClick={() => setDialog('new-chat')}><Plus /></IconButton>
+            </div> : group && <><div className="mobile-group-info">
+              {memberCount != null && <><span>{memberCount.toLocaleString()} {memberCount === 1 ? 'Member' : 'Members'}</span><i aria-hidden="true">•</i></>}Community</div>
+              <div className="mobile-toolbar server-toolbar"><button className="toolbar-wide" onClick={() => setDialog('switcher')}><Search size={19} />Search</button>
+                {canInvite ? <IconButton label="Invite people" onClick={() => setDialog('invite')}><UserPlus /></IconButton> :
+                  <IconButton label="Members" onClick={showMembers}><UsersRound /></IconButton>}
+                <IconButton label="Events" onClick={() => setDialog('events')}><CalendarDays /></IconButton></div></>)}
+
             <div className="topic-list">
               {group && !regular && !showMessages && <>
-                <div className="server-shortcuts">
+                {!compact && <div className="server-shortcuts">
                   <button onClick={() => setDialog('events')}><CalendarDays />Events</button>
                   <button onClick={showMembers}><UsersRound />Members</button>
                   <button onClick={() => setDialog('boosts')}><Gem />Server Boosts</button>
-                </div>
+                </div>}
+                {compact && topics.filter(item => item.pinned).map(topicRow)}
                 <div className="category">
                   <button onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>Text Channels<ChevronDown size={13} className={expanded ? '' : 'rotated'} /></button>
-                  {group.canManage && <IconButton label="Create channel" onClick={() => setDialog('create')}><Plus size={15} /></IconButton>}
+                  {!compact && group.canManage && <IconButton label="Create channel" onClick={() => setDialog('create')}><Plus size={15} /></IconButton>}
                 </div>
                 {topicsLoading && !topics.length && <p>Loading channels…</p>}
-                {expanded && topics.map(item => {
-                  const unread = item.mutedUntil > Date.now() ? 0 : item.unread;
-                  const selected = topicId === item.id;
-                  return <div className={`topic-row ${selected ? 'selected' : ''} ${unread ? 'unread' : ''}`} key={item.id}><button
-                    className="topic-button"
-                    aria-current={topicId === item.id ? 'page' : undefined} onClick={() => chooseTopic(item.id)}>
-                    {item.closed ? <LockKeyhole size={18} /> : <Hash size={20} />}<span>{item.name}</span>
-                  </button>{selected && <div className="topic-actions">
-                    {(group.canInvite || group.username) && <IconButton label="Invite to channel" onClick={() => setDialog('invite')}><UserPlus size={15} /></IconButton>}
-                    {group.canManage && <IconButton label="Edit channel" onClick={() => setDialog('manage')}><Settings size={15} /></IconButton>}
-                  </div>}</div>;
-                })}
+                {expanded && topics.filter(item => !compact || !item.pinned).map(topicRow)}
                 {!topicsLoading && !topics.length && !error && <p>No visible channels.</p>}
               </>}
-              {preferences.showGroups && (!compact || showMessages) && chats.length > 0 && <section className="group-list" aria-label="Group chats">
-                {!showMessages && <h2>Group chats</h2>}{chats.map(item => <button key={item.id} aria-current={groupId === item.id ? 'page' : undefined}
+              {showMessages && <ConversationList chats={chats} selected={regular ? groupId : ''} choose={choose} />}
+              {!compact && chats.length > 0 && <section className="group-list" aria-label="Conversations">
+                <h2>Messages</h2>{chats.map(item => <button key={item.id} aria-label={item.name} aria-current={groupId === item.id ? 'page' : undefined}
                   onClick={() => choose(item.id)}><ServerMark group={item} /><span className="group-name">{item.name}</span>
-                  {item.unread > 0 && !(item.mutedUntil > Date.now()) && <small aria-label={item.unread + ' unread'}>{Math.min(item.unread, 99)}{item.unread > 99 ? '+' : ''}</small>}
+                  <UnreadBadge count={item.mutedUntil > Date.now() ? 0 : item.unread} />
                 </button>)}
               </section>}
-              {compact && showMessages && !chats.length && <p>{groupsLoading ? 'Loading messages…' : 'Your Telegram group chats will appear here.'}</p>}
+              {compact && showMessages && !chats.length && <p>{groupsLoading ? 'Loading messages…' : 'No conversations yet.'}</p>}
               {compact && !group && !showMessages && <p>{groupsLoading ? 'Loading servers…' : 'Join a Telegram group to get started.'}</p>}
               {compact && <ErrorText>{error}</ErrorText>}
             </div>
@@ -457,20 +501,20 @@ function Workspace({ api, user, onProfile, openConnection, signOut, onSessionErr
               <IconButton label="Account settings" onClick={() => setDialog('settings')}><Settings size={19} /></IconButton>
             </div>
           </aside>
-          <YouBar user={user} profile={() => setDialog('profile')} settings={() => setDialog('settings')} notifications={() => setDialog('inbox')}
+          <YouBar user={user} unread={notifications} profile={() => setDialog('profile')} settings={() => setDialog('settings')} notifications={() => setDialog('inbox')}
             activeCall={call && (() => setCallVisible(true))} switchView={() => {
               if (showMessages && forums.length) choose((regular ? forums[0] : group).id);
-              else if (preferences.showGroups) openMessages();
+              else openMessages();
             }} />
         </div>
         {group && topic ? <>
           <Channel key={`${group.id}/${topic.id}`} api={api} compact={compact} visible={!compact || !mobileNav} group={group} topic={topic} mobileNav={() => setMobileNav(true)}
-            membersOpen={membersOpen} toggleMembers={() => { setMemberSearch(false); setMembersOpen(!membersOpen); }} manage={() => setDialog('manage')}
-            memberPanel={<>
+            membersOpen={!direct && membersOpen} unread={notifications} onLatest={updatePreview} toggleMembers={() => { setMemberSearch(false); setMembersOpen(!membersOpen); }} manage={() => setDialog('manage')}
+            memberPanel={!direct && <>
               {membersOpen && <button className="members-backdrop" onClick={() => setMembersOpen(false)} aria-label="Close member list" />}
               <Members key={group.id} api={api} group={group} selfId={user.id} visible={membersOpen} searchOpen={memberSearch} close={() => setMembersOpen(false)} />
             </>}
-            openCall={callsAvailable ? openCall : undefined} activeCall={Boolean(call)}
+            openCall={callsAvailable && !(direct && (group.bot || group.id === 'user-' + user.id)) ? openCall : undefined} activeCall={Boolean(call)}
             onSessionError={onSessionError} onRead={markRead} onMuteChange={setTopicMute} topics={topics} selectTopic={chooseTopic}
             initialMessage={initial.current?.[1] === group.id && Number(initial.current?.[2]) === topic.id ? Number(initial.current[3]) : null} />
         </> : <main className="channel blank-channel">
@@ -500,18 +544,25 @@ function Workspace({ api, user, onProfile, openConnection, signOut, onSessionErr
 
       </div>
     </Modal>}
+    {['find-chat', 'new-chat', 'friends'].includes(dialog) && <DirectDialog mode={dialog} api={api} chats={chats} close={() => setDialog('')}
+      opened={openResolved} choose={id => { choose(id); setDialog(''); }} />}
+    {dialog === 'unread-chats' && <Modal title="Unread conversations" close={() => setDialog('')}>
+      {unreadChats.length ? <ConversationList chats={unreadChats} choose={id => { choose(id); setDialog(''); }} /> : <p>You’re all caught up.</p>}
+    </Modal>}
     {dialog === 'inbox' && <Modal title={compact ? 'Notifications' : 'Inbox'} close={() => setDialog('')}>
-      <h3>{group?.name || 'Unread channels'}</h3>
-      {topics.some(item => item.unread && !(item.mutedUntil > Date.now())) ? <div className="search-results">
-        {topics.filter(item => item.unread && !(item.mutedUntil > Date.now())).map(item => <button key={item.id} onClick={() => { chooseTopic(item.id); setDialog(''); }}>
-          {regular ? <UsersRound size={18} /> : <Hash size={18} />}<strong>{item.name}</strong><small>{item.unread} unread</small></button>)}
-      </div> : <p>You’re all caught up.</p>}
+      <div className="search-results">
+        {topics.filter(item => !regular && item.unread && !(item.mutedUntil > Date.now())).map(item => <button key={item.id} onClick={() => { chooseTopic(item.id); setDialog(''); }}>
+          <Hash size={18} /><strong>{item.name}</strong><small>{item.unread} unread</small></button>)}
+        {groups.filter(item => (isConversation(item) || item.id !== groupId) && item.unread && !(item.mutedUntil > Date.now())).map(item => <button key={item.id} onClick={() => { choose(item.id); setDialog(''); }}>
+          <ServerMark group={item} /><strong>{item.name}</strong><small>{item.unread} unread</small></button>)}
+      </div>
+      {!groups.some(item => item.unread && !(item.mutedUntil > Date.now())) && !topics.some(item => item.unread && !(item.mutedUntil > Date.now())) && <p>You’re all caught up.</p>}
     </Modal>}
     {group && ['events', 'boosts'].includes(dialog) && <ServerDetails key={dialog} api={api} group={group} kind={dialog} close={() => setDialog('')} />}
     {dialog === 'help' && <Modal title="Help" close={() => setDialog('')}>
       <p>Choose a server, then open a text channel to read and send messages. Use the channel header to search, see pins, or show members.</p>
       <p>Press Ctrl+K or Command+K to switch servers or find a channel in the current server.</p>
-      <p>Telegram groups with topics appear as servers. Select Group chats in the sidebar to open a group without topics.</p>
+      <p>Telegram groups with topics appear as servers. Open Messages in the sidebar for direct messages and group chats.</p>
     </Modal>}
     {dialog === 'settings' && <UserSettings api={api} user={user} close={() => setDialog('')}
       onAuth={() => setDialog('logout')} onProfile={onProfile} onSessionError={onSessionError}

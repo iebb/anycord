@@ -1,6 +1,6 @@
 # Anycord
 
-Anycord is a web, desktop, and mobile client for Telegram communities. A Telegram forum group appears as a server, and each topic appears as a text channel. Messages and membership use the signed-in user's Telegram account. Telegram groups without topics open directly from **Group chats** in the left sidebar. The interface uses Discord-style window controls, channel navigation, and a member list.
+Anycord is a web, desktop, and mobile client for Telegram communities. A Telegram forum group appears as a server, and each topic appears as a text channel. Messages and membership use the signed-in user's Telegram account. Telegram private chats and groups without topics open from **Messages** in the left sidebar. The interface uses Discord-style window controls, channel navigation, and a member list.
 
 ## Run the web server
 
@@ -99,8 +99,9 @@ Open the gear beside your account. **My Account** and **Profiles** let you updat
 | Roles, moderation, and audit logs | Telegram owners and admins govern member timeouts, kicks, bans, and unbans. The Audit Log displays recent Telegram server activity. Custom Discord-style roles are outside the current client. |
 | Voice channels and video | Anycord calls are attached to Telegram topics and group chats. A separate LiveKit server forwards the media. Screen sharing and stages remain open. |
 | Nested threads and forum posts | A Telegram topic already uses a thread root. Anycord supports replies inside each channel. Nested Discord-style threads are outside the current client. |
-| Group chats | Telegram basic groups and supergroups without topics appear under **Group chats**. Select a name to open its conversation. |
-| One-to-one DMs and announcement broadcasts | Deferred. |
+| Messages and contacts | Telegram private chats, basic groups, and supergroups without topics share a conversation list with previews, dates, and unread counts. On phones, use **New message** to open a username or **Add Friends** to add a Telegram contact. |
+| Voice messages and gifts | Record and preview a voice note before sending it to Telegram. The gift button opens Telegram’s Premium gifting flow. |
+| Announcement broadcasts | Deferred. |
 | Friends, account switching, notifications, emojis and stickers | Member presence, emoji reactions, saved Telegram GIFs, and recent Telegram stickers are available. Friends lists, multiple active accounts, push notifications, and custom server emoji and sticker management are outside the current client. |
 | Bots, slash commands, webhooks, integrations, and subscriptions | Telegram bots can participate at the protocol level. The Server Boosts panel shows Telegram’s boost count and level. Discord application integrations, Nitro, and paid subscriptions are outside the current client. |
 

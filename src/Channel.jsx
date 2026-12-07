@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, Bell, BellOff, ChevronDown, ChevronLeft, ChevronRight, Download, Ellipsis, Hash, Link2, Lock, MessageSquare, Pencil, Phone, Pin, Plus, Reply, Search, Send, Smile, Sticker, Trash2, UsersRound, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Bell, BellOff, ChevronDown, ChevronRight, Download, Ellipsis, Gift, Hash, Link2, Lock, MessageSquare, Mic, Pencil, Phone, Pin, Plus, Reply, Search, Send, Smile, SmilePlus, Sticker, Trash2, UserRound, UsersRound, X } from 'lucide-react';
+import { isConversation } from '../server/conversations.js';
+import { UnreadBadge } from './ConversationList.jsx';
+import { VoiceNote } from './VoiceNote.jsx';
 import { Avatar, ConfirmDialog, ErrorText, IconButton, Modal } from './ui.jsx';
 import { usePreferences } from './Preferences.jsx';
 
@@ -24,6 +27,7 @@ function LinkText({ text, navigate }) {
 function Attachment({ file, open }) {
   const { value, reduced } = usePreferences();
   if (value.inlineMedia) {
+    if (file.voice) return <audio className="voice-attachment" src={file.url} controls preload="none" aria-label="Voice message" />;
     if (file.video) return <video key={String(reduced)} className="attachment-video" src={file.url} autoPlay={!reduced} muted loop={!reduced} playsInline controls aria-label={file.name} />;
     if (file.thumbnail) return <img className="attachment-sticker" src={file.thumbnail} alt={file.name} loading="lazy" />;
     if (file.image && file.url && !(reduced && /\.gif$/i.test(file.name))) return <button className="attachment-image" onClick={open} aria-label={`View ${file.name}`}><img src={file.url} alt={file.name} /></button>;
@@ -58,17 +62,30 @@ function MediaPicker({ api, kind, close, select, upload }) {
 function Message({ item, group, selected, grouped, action, jump, navigate }) {
   const [menu, setMenu] = useState('');
   const { value, time, timestamp } = usePreferences();
-  return <article aria-label={`Message from ${item.author.name}`} className={`message ${selected ? 'highlighted' : ''} ${grouped ? 'grouped' : ''}`} id={`message-${item.id}`}>
+  const press = useRef(null);
+  function cancelPress() { clearTimeout(press.current?.timer); press.current = null; }
+  useEffect(() => cancelPress, []);
+  const jumbo = item.text && /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|[\u200d\ufe0f\u20e3\s])+$/u.test(item.text) &&
+    Array.from(item.text.matchAll(/\p{Extended_Pictographic}|\p{Regional_Indicator}/gu)).length <= 5;
+  return <article aria-label={`Message from ${item.author.name}`} className={`message ${selected ? 'highlighted' : ''} ${grouped ? 'grouped' : ''}`} id={`message-${item.id}`}
+    onPointerDown={event => {
+      if (event.pointerType !== 'touch' || event.target.closest('a,button,audio,video')) return;
+      cancelPress();
+      press.current = { x: event.clientX, y: event.clientY, timer: setTimeout(() => setMenu('more'), 480) };
+    }} onPointerMove={event => { if (press.current && Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > 9) cancelPress(); }}
+    onPointerUp={cancelPress} onPointerCancel={cancelPress}
+    onContextMenu={event => { if (event.pointerType === 'touch') { event.preventDefault(); setMenu('more'); } }}>
     {grouped ? <time className="group-time" dateTime={new Date(item.date).toISOString()}>{time.format(item.date)}</time> : <Avatar user={item.author} />}
     <div className="message-body">
       {item.reply && <button className="reference" onClick={() => jump(item.reply.id)}><Reply size={13} />{item.reply.text || 'Reply to a message'}</button>}
       {!grouped && <div className="message-meta">
-        <strong>{item.author.name}</strong>
+        <strong className={item.author.nameColor != null ? 'peer-color-' + item.author.nameColor : undefined}>{item.author.name}</strong>
+        {item.authorTitle && <small className="sender-title">{item.authorTitle}</small>}
         {item.author.bot && <small className="bot">APP</small>}
         <time dateTime={new Date(item.date).toISOString()} title={timestamp.format(item.date)}>{separate(item.date, Date.now()) ? timestamp.format(item.date) : time.format(item.date)}</time>
         {item.pinned && <Pin size={12} aria-label="Pinned" className="pin-marker" />}
       </div>}
-      {item.text && <div className="message-text"><LinkText text={item.text} navigate={navigate} />{item.edited && <small className="edited"> (edited)</small>}</div>}
+      {item.text && <div className={'message-text' + (jumbo ? ' jumbo-emoji' : '')}><LinkText text={item.text} navigate={navigate} />{item.edited && <small className="edited"> (edited)</small>}</div>}
       {item.attachment && <Attachment file={item.attachment} open={() => action('preview', item)} />}
       {value.embeds && item.embed && <div className="link-embed">
         {item.embed.site && <small>{item.embed.site}</small>}
@@ -80,6 +97,7 @@ function Message({ item, group, selected, grouped, action, jump, navigate }) {
         {item.reactions.map((reaction, index) => <button key={reaction.emoji + index} className={reaction.chosen ? 'chosen' : ''}
           aria-label={`React ${reaction.emoji}, ${reaction.count}`} aria-pressed={Boolean(reaction.chosen)} disabled={reaction.custom}
           onClick={() => action('react', item, reaction.emoji)}>{reaction.emoji}<span>{reaction.count}</span></button>)}
+        <button className="phone-only add-inline-reaction" aria-label="Choose reaction" onClick={() => setMenu('reaction')}><SmilePlus size={17} /></button>
       </div>}
     </div>
     <div className={`message-tools ${menu ? 'is-open' : ''}`}>
@@ -90,6 +108,8 @@ function Message({ item, group, selected, grouped, action, jump, navigate }) {
       {menu === 'reaction' && <div className="popup emoji-picker" aria-label="Reactions">{emojis.map(emoji =>
         <button key={emoji} onClick={() => { action('react', item, emoji); setMenu(''); }}>{emoji}</button>)}</div>}
       {menu === 'more' && <div className="popup action-menu">
+        <button className="phone-only" onClick={() => { setMenu(''); action('reply', item); }}><Reply size={15} /> Reply</button>
+        <button className="phone-only" onClick={() => setMenu('reaction')}><SmilePlus size={15} /> Add reaction</button>
         {item.own && <button onClick={() => { action('edit', item); setMenu(''); }}><Pencil size={15} /> Edit message</button>}
         {group.canPin && <button onClick={() => { action('pin', item); setMenu(''); }}><Pin size={15} /> {item.pinned ? 'Unpin' : 'Pin'} message</button>}
         {group.canLink !== false && <button onClick={() => { action('link', item); setMenu(''); }}><Link2 size={15} /> Copy message link</button>}
@@ -130,19 +150,19 @@ function SearchDialog({ api, group, topic, topics, kind, close, jump }) {
     {!pinned && <form onSubmit={submit}><div className="search-form">
       <input autoFocus aria-label="Search messages" placeholder="Search messages" value={query} maxLength={250} onChange={event => setQuery(event.target.value)} />
       <button className="primary" disabled={busy || !query.trim()}><Search size={16} /> Search</button>
-    </div>{group.kind !== 'group' && <label className="checkbox"><input type="checkbox" checked={channelOnly} onChange={event => { setChannelOnly(event.target.checked); setResults(null); }} /> Only in #{topic.name}</label>}</form>}
+    </div>{!isConversation(group) && <label className="checkbox"><input type="checkbox" checked={channelOnly} onChange={event => { setChannelOnly(event.target.checked); setResults(null); }} /> Only in #{topic.name}</label>}</form>}
     <ErrorText>{error}</ErrorText>
     {pinned && !results && !error && <p>Loading pinned messages…</p>}
     {results?.length === 0 && <p>{pinned ? 'There are no pinned messages here.' : 'No messages match your search.'}</p>}
     {results && <div className="search-results">{results.map(item => <button key={item.id} onClick={() => { close(); jump(item.id, item.topicId); }}>
       <Avatar small user={item.author} /><span><strong>{item.author.name}</strong>
-        {!pinned && !channelOnly && group.kind !== 'group' && <small>#{topics.find(channel => channel.id === item.topicId)?.name || topic.name}</small>}
+        {!pinned && !channelOnly && !isConversation(group) && <small>#{topics.find(channel => channel.id === item.topicId)?.name || topic.name}</small>}
         <small>{item.text || item.attachment?.name || 'Message'}</small></span>
     </button>)}</div>}
   </Modal>;
 }
 
-function ChannelNotifications({ topic, regular, submit, close }) {
+function ChannelNotifications({ topic, regular, direct, submit, close }) {
   const [duration, setDuration] = useState('forever');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -173,17 +193,18 @@ function ChannelNotifications({ topic, regular, submit, close }) {
       </select></label>
       <ErrorText>{error}</ErrorText>
       <div className="dialog-actions">
-        {muted && <button type="button" className="secondary" disabled={busy} onClick={() => save(0)}>Unmute {regular ? 'group' : 'channel'}</button>}
-        <button className="primary" disabled={busy}>Mute {regular ? 'group' : 'channel'}</button>
+        {muted && <button type="button" className="secondary" disabled={busy} onClick={() => save(0)}>Unmute {direct ? 'conversation' : regular ? 'group' : 'channel'}</button>}
+        <button className="primary" disabled={busy}>Mute {direct ? 'conversation' : regular ? 'group' : 'channel'}</button>
       </div>
     </form>
   </Modal>;
 }
 
-export function Channel({ api, compact, visible, group, topic, mobileNav, toggleMembers, membersOpen, memberPanel, manage, openCall, activeCall, onSessionError, onRead, onMuteChange, initialMessage, topics, selectTopic }) {
-  const regular = group.kind === 'group';
+export function Channel({ api, compact, visible, group, topic, mobileNav, toggleMembers, membersOpen, memberPanel, manage, openCall, activeCall, onSessionError, onRead, onLatest, unread, onMuteChange, initialMessage, topics, selectTopic }) {
+  const regular = isConversation(group);
+  const direct = group.kind === 'direct';
   const label = regular ? group.name : '#' + topic.name;
-  const HeadingIcon = regular ? UsersRound : Hash;
+  const HeadingIcon = direct ? UserRound : regular ? UsersRound : Hash;
   const [messages, setMessages] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -212,8 +233,14 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
   const isAlive = useRef(true);
   const sequence = useRef(0);
   const readId = useRef(0);
-  const initialUnread = useRef(topic.unread || 0);
-  const [unreadStart, setUnreadStart] = useState(null);
+  const callbacks = useRef({});
+  callbacks.current = { onRead, onLatest };
+  const initialUnread = useRef({ count: topic.unread || 0, through: topic.readInboxMaxId });
+  const boundary = initialUnread.current;
+  const incoming = messages.filter(item => !item.own);
+  const unreadStart = boundary.count && (boundary.through == null ?
+    incoming.at(-boundary.count)?.id : (!cursor || messages[0]?.id <= boundary.through) &&
+      incoming.find(item => item.id > boundary.through)?.id);
   const sendNonce = useRef(null);
   const noticeTimer = useRef(null);
   const canWrite = group.canWrite && !topic.closed;
@@ -236,10 +263,7 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
     try {
       const result = await api.history(group.id, topic.id);
       if (!isAlive.current || current !== sequence.current) return;
-      if (initialUnread.current && result.messages.length) {
-        setUnreadStart(result.messages.at(-Math.min(initialUnread.current, result.messages.length)).id);
-        initialUnread.current = 0;
-      }
+      callbacks.current.onLatest?.(result.messages.at(-1));
       const first = result.messages[0]?.id;
       const limit = first || recentStart.current;
       const retained = loadedOlder.current && limit ? latest.current.filter(item => item.id < limit) : [];
@@ -252,7 +276,7 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
       const last = result.messages.at(-1)?.id;
       if (markRead && last && !document.hidden && readId.current < last) {
         readId.current = last;
-        void api.read(group.id, topic.id, last).then(() => onRead(topic.id), () => { if (readId.current === last) readId.current = 0; });
+        void api.read(group.id, topic.id, last).then(() => callbacks.current.onRead(topic.id), () => { if (readId.current === last) readId.current = 0; });
       }
     } catch (problem) {
       if (isAlive.current && current === sequence.current) showError(problem);
@@ -350,7 +374,7 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
         apply(latest.current.map(item => item.id === edit.id ? { ...item, text: draft.trim(), edited: true } : item));
       } else {
         sendNonce.current ||= nonceValue();
-        await api.send(group.id, topic.id, { text: draft.trim(), reply: reply?.id, file: file?.kind ? undefined : file,
+        await api.send(group.id, topic.id, { text: draft.trim(), reply: reply?.id, file: file?.kind ? undefined : file?.recording || file, voiceDuration: file?.duration,
           saved: file?.kind ? file : undefined, nonce: sendNonce.current });
         shouldScroll.current = true;
       }
@@ -393,19 +417,19 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
 
   return <main hidden={!visible} className={`channel ${membersOpen ? 'with-members' : ''}`}>
     <header className="channel-header">
-      <IconButton className="navigation-toggle" label="Open channels" onClick={mobileNav}><ChevronLeft size={27} /></IconButton>
+      <IconButton className="navigation-toggle" label="Open channels" onClick={mobileNav}><ArrowLeft size={24} /><UnreadBadge count={unread} /></IconButton>
       <HeadingIcon size={21} className="hash-heading" />
-      {compact ? <button className="channel-name-button" aria-label="Channel details" onClick={() => setDialog({ kind: 'details' })}>
-        <span className="channel-name">{topic.name}</span><ChevronRight size={15} /></button> : <strong className="channel-name">{topic.name}</strong>}
+      {compact ? <button className="channel-name-button" aria-label={direct ? 'Conversation details' : 'Channel details'} onClick={() => setDialog({ kind: 'details' })}>
+        <span className="channel-name">{topic.icon && !topic.name.startsWith(topic.icon) && topic.icon + ' '}{topic.name}</span><ChevronRight size={15} /></button> : <strong className="channel-name">{topic.name}</strong>}
       {topic.description && <span className="channel-description">{topic.description}</span>}
       <div className="channel-controls">
-        {openCall && <IconButton label={activeCall ? 'Open call' : 'Join voice and video'} onClick={openCall}><Phone size={18} /></IconButton>}
+        {openCall && (!compact || activeCall || direct) && <IconButton label={activeCall ? 'Open call' : 'Join voice and video'} onClick={openCall}><Phone size={18} /></IconButton>}
         {!compact && <>
-        <IconButton label={regular ? 'Group notifications' : 'Channel notifications'} aria-pressed={topic.mutedUntil > Date.now()} onClick={() => setDialog({ kind: 'notifications' })}>
+        <IconButton label={direct ? 'Conversation notifications' : regular ? 'Group notifications' : 'Channel notifications'} aria-pressed={topic.mutedUntil > Date.now()} onClick={() => setDialog({ kind: 'notifications' })}>
           {topic.mutedUntil > Date.now() ? <BellOff size={18} /> : <Bell size={18} />}
         </IconButton>
         <IconButton label="Pinned messages" onClick={() => setDialog({ kind: 'pins' })}><Pin size={18} /></IconButton>
-        <IconButton label="Members" aria-pressed={membersOpen} className={membersOpen ? 'active' : ''} onClick={toggleMembers}><UsersRound size={19} /></IconButton>
+        {!direct && <IconButton label="Members" aria-pressed={membersOpen} className={membersOpen ? 'active' : ''} onClick={toggleMembers}><UsersRound size={19} /></IconButton>}
         </>}
         <button className="search-trigger" aria-label="Search" onClick={() => setDialog({ kind: 'search' })}><span>Search {group.name}</span><Search size={16} /></button>
       </div>
@@ -423,11 +447,11 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
       }}>
         <div className="message-list">
           {cursor && <button className="load-history" disabled={older} onClick={moreHistory}>{older ? 'Loading…' : 'Load earlier messages'}</button>}
-          {!loading && !cursor && <div className="channel-intro"><div><HeadingIcon size={26} /></div><h1>{regular ? group.name : 'Welcome to ' + label}</h1><p>{regular ? 'This is the beginning of your group conversation.' : `This is the beginning of the ${label} channel.`}</p></div>}
+          {!loading && !cursor && <div className="channel-intro"><div><HeadingIcon size={26} /></div><h1>{regular ? group.name : 'Welcome to ' + label}</h1><p>{regular ? 'This is the beginning of your conversation.' : `This is the beginning of the ${label} channel.`}</p></div>}
           {loading && <div className="empty-state"><MessageSquare size={24} /><p>Loading messages…</p></div>}
           {messages.map((item, index) => <div key={item.id}>
             {separate(messages[index - 1]?.date, item.date) && <div className="date-divider"><span>{day.format(item.date)}</span></div>}
-            {item.id === unreadStart && <div className="unread-divider"><span>New</span></div>}
+            {item.id === unreadStart && <div className="unread-divider"><span>{compact ? 'New Messages' : 'New'}</span></div>}
             <Message item={item} group={group} selected={highlight === item.id} action={action} jump={jump}
               grouped={!item.reply && item.id !== unreadStart && messages[index - 1]?.author.id === item.author.id &&
                 !separate(messages[index - 1].date, item.date) && item.date - messages[index - 1].date < 7 * 60_000}
@@ -444,7 +468,7 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
 
     <footer className="composer-wrap">
       <ErrorText>{error}</ErrorText>
-      {!canWrite ? <div className="readonly"><Lock size={16} /> You can’t send messages in this {regular ? 'group' : 'channel'}.</div> :
+      {!canWrite ? <div className="readonly"><Lock size={16} /> You can’t send messages in this {direct ? 'conversation' : regular ? 'group' : 'channel'}.</div> :
         <form className="composer" onSubmit={submit}>
           {(reply || edit || file) && <div className="composer-context">
             <span>{edit ? 'Editing message' : reply ? `Replying to ${reply.author.name}` : file ? file.name : ''}{reply && file ? ' · ' + file.name : ''}</span>
@@ -468,18 +492,25 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
               }} />
             <IconButton className="media-button" label="Choose a GIF" disabled={Boolean(edit) || busy} onClick={() => setDialog({ kind: 'gifs' })}><span className="gif-icon">GIF</span></IconButton>
             <IconButton className="media-button" label="Choose a sticker" disabled={Boolean(edit) || busy} onClick={() => setDialog({ kind: 'stickers' })}><Sticker /></IconButton>
+            {compact && !draft && !file && !edit && <IconButton label="Send a gift" onClick={() => setDialog({ kind: 'gift' })}><Gift /></IconButton>}
             <div className="composer-emoji">
               <IconButton label="Insert emoji" onClick={() => setEmojiOpen(!emojiOpen)} aria-expanded={emojiOpen}><Smile size={19} /></IconButton>
               {emojiOpen && <div className="popup emoji-picker">{emojis.map(emoji => <button type="button" key={emoji} onClick={() => {
                 setDraft(value => value + emoji); sendNonce.current = null; setEmojiOpen(false); composer.current?.focus();
               }}>{emoji}</button>)}</div>}
             </div>
-            <button className="send-button" hidden={!edit && !file && !draft.trim() && !matchMedia('(pointer: coarse)').matches} aria-label={edit ? 'Save message' : 'Send message'}
+            {compact && !edit && !file && !draft.trim() && <IconButton label="Record a voice message" onClick={() => setDialog({ kind: 'voice' })}><Mic /></IconButton>}
+            <button className="send-button" hidden={!edit && !file && !draft.trim() && (compact || !matchMedia('(pointer: coarse)').matches)} aria-label={edit ? 'Save message' : 'Send message'}
               disabled={busy || (!draft.trim() && !file && !edit?.attachment)}><Send size={17} /></button>
           </div>
         </form>}
     </footer>
     {memberPanel}
+    {dialog?.kind === 'voice' && <VoiceNote close={() => setDialog(null)} choose={note => { sendNonce.current = null; setFile(note); setDialog(null); }} />}
+    {dialog?.kind === 'gift' && <Modal title="Send a gift" close={() => setDialog(null)}>
+      <p>Choose a friend and a Premium gift in Telegram.</p>
+      <div className="gift-links"><a href="tg://premium_multigift">Open Telegram gifts</a><a href="https://t.me/PremiumBot" target="_blank" rel="noreferrer">Open Premium Bot</a></div>
+    </Modal>}
 
     {dialog?.kind === 'attachments' && <Modal title="Add to message" close={() => setDialog(null)}>
       <div className="mobile-actions">
@@ -490,9 +521,10 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
     </Modal>}
     {dialog?.kind === 'details' && <Modal title={label} close={() => setDialog(null)}>
       <div className="mobile-actions">
-        <button onClick={() => { setDialog(null); toggleMembers(); }}><UsersRound />Members</button>
+        {!direct && <button onClick={() => { setDialog(null); toggleMembers(); }}><UsersRound />Members</button>}
+        {openCall && <button onClick={() => { setDialog(null); openCall(); }}><Phone />{activeCall ? 'Open call' : 'Join voice and video'}</button>}
         <button onClick={() => setDialog({ kind: 'pins' })}><Pin />Pinned messages</button>
-        <button onClick={() => setDialog({ kind: 'notifications' })}><Bell />{regular ? 'Group notifications' : 'Channel notifications'}</button>
+        <button onClick={() => setDialog({ kind: 'notifications' })}><Bell />{direct ? 'Conversation notifications' : regular ? 'Group notifications' : 'Channel notifications'}</button>
         {group.canManage && <button onClick={() => { setDialog(null); manage(); }}><ChevronDown />Channel settings</button>}
       </div>
     </Modal>}
@@ -501,7 +533,7 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
       upload={accept => { setDialog(null); input.current.accept = accept; input.current.click(); }} />}
     {['pins', 'search'].includes(dialog?.kind) && <SearchDialog api={api} group={group} topic={topic} topics={topics} kind={dialog.kind} close={() => setDialog(null)}
       jump={(id, target) => target && target !== topic.id ? selectTopic(target, id) : jump(id)} />}
-    {dialog?.kind === 'notifications' && <ChannelNotifications topic={topic} regular={regular} close={() => setDialog(null)}
+    {dialog?.kind === 'notifications' && <ChannelNotifications topic={topic} regular={regular} direct={direct} close={() => setDialog(null)}
       submit={async duration => {
         const { mutedUntil } = await api.muteTopic(group.id, topic.id, duration);
         onMuteChange(topic.id, mutedUntil);
@@ -509,7 +541,7 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
     {dialog?.kind === 'preview' && <Modal title={dialog.item.attachment.name} wide close={() => setDialog(null)}>
       <img className="preview-image" src={dialog.item.attachment.url} alt={dialog.item.attachment.name} />
     </Modal>}
-    {dialog?.kind === 'delete' && <ConfirmDialog title="Delete message" text={`Delete this message for everyone in the ${regular ? 'group' : 'channel'}?`} action="Delete message"
+    {dialog?.kind === 'delete' && <ConfirmDialog title="Delete message" text={`Delete this message for everyone in the ${direct ? 'conversation' : regular ? 'group' : 'channel'}?`} action="Delete message"
       close={() => setDialog(null)} confirm={async () => {
         await api.remove(group.id, topic.id, dialog.item.id);
         apply(latest.current.filter(item => item.id !== dialog.item.id));

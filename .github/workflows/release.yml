@@ -33,12 +33,12 @@ jobs:
             exit 0
           fi
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
-          Anycord now opens to Telegram login. The iPhone client adds an illustrated welcome screen, full-screen channel navigation, and a bottom profile and notifications bar.
+          The iPhone workspace follows Discord’s chat, server navigation, and Messages layouts. Open Telegram DMs and group chats from Messages, record voice notes in the composer, and see unread mentions on the server rail.
 
           - Edit your Telegram name, username, bio, and avatar in User Settings.
           - Choose a light, dark, onyx, or system theme. Adjust message density, font size, spacing, previews, timestamp format, and accessibility. Desktop and mobile apps keep preferences across restarts.
           - Select call devices, resolution, voice processing, and microphone and deafen defaults in Voice & Video.
-          - Open Telegram groups without topics directly from the left sidebar. Telegram forum topics appear as channels.
+          - Open Telegram private chats and groups without topics directly from Messages. Telegram forum topics appear as channels.
           - Official native builds include Telegram application defaults. Sign in using your phone or a QR code, or select **Use my own API credentials**.
           - Calls use Opus, echo cancellation, noise suppression, and adaptive camera video. Join from the channel header and turn on the microphone or camera as needed.
           - Desktop clients can connect directly to Telegram through their embedded loopback server. Run with `--direct` to select it when a hosted server is configured.

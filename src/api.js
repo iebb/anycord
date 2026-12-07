@@ -29,6 +29,8 @@ export const live = {
   joinForum: invite => request('/forums/join', 'POST', { invite }),
   leaveForum: group => request(groupPath(group) + '/leave', 'POST'),
   forums: refresh => request(refresh ? '/forums?refresh=1' : '/forums'),
+  openDirect: (username, addContact = false) => request('/direct', 'POST', { username, addContact }),
+  summary: group => request(groupPath(group) + '/summary'),
   topics: group => request(groupPath(group) + '/topics'),
   events: group => request(groupPath(group) + '/events'),
   boosts: group => request(groupPath(group) + '/boosts'),
@@ -43,13 +45,14 @@ export const live = {
   history: (group, topic, before) => request(topicPath(group, topic) + '/messages' + (before ? `?before=${before}` : '')),
   search: (group, topic, query, pinned) => request(topicPath(group, topic) + '/search?' + (pinned ? 'pinned=1' : new URLSearchParams({ q: query }))),
   searchServer: (group, q) => request(groupPath(group) + '/search?' + new URLSearchParams({ q })),
-  send: (group, topic, { text, reply, file, nonce, saved }) => {
+  send: (group, topic, { text, reply, file, nonce, saved, voiceDuration }) => {
     const path = topicPath(group, topic) + '/messages';
     if (!file) return request(path, 'POST', { text, reply, nonce, saved });
     const input = new FormData();
     input.append('text', text);
     input.append('nonce', nonce);
     if (reply) input.append('reply', reply);
+    if (voiceDuration) input.append('voiceDuration', String(voiceDuration));
     input.append('file', file);
     return request(path, 'POST', input);
   },

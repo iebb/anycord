@@ -11,6 +11,18 @@ targets:
     type: application
     platform: iOS
     sources: [Host.swift]
+    info:
+      path: ScreenHost-Info.plist
+      properties:
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Preview
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).PreviewScene
+        UILaunchScreen: {}
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: chat.anycord.qa.host

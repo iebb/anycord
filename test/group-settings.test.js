@@ -17,9 +17,9 @@ test('discovery keeps basic groups, regular supergroups and forums distinct', as
     new Api.Chat({ id: 26, left: true }), new Api.Chat({ id: 27, deactivated: true }), new Api.ChatForbidden({ id: 28 })];
   const telegram = new TelegramForum({ async *iterDialogs() { for (const entity of entities) yield { entity }; } });
   const groups = await telegram.forums();
-  assert.deepEqual(groups.map(group => [group.id, group.kind]), [['chat-21', 'group'], ['21', 'group'], ['22', 'forum']]);
-  assert.deepEqual(groups.map(group => group.canManage), [false, false, true]);
-  assert.deepEqual(groups.map(group => [group.canModerate, group.canLink]), [[false, false], [true, true], [true, true]]);
+  assert.deepEqual(groups.map(group => [group.id, group.kind]), [['chat-21', 'group'], ['21', 'group'], ['22', 'forum'], ['user-8', 'direct']]);
+  assert.deepEqual(groups.map(group => group.canManage), [false, false, true, false]);
+  assert.deepEqual(groups.map(group => [group.canModerate, group.canLink]), [[false, false], [true, true], [true, true], [false, false]]);
 });
 
 test('regular group HTTP routes select the right peer and protect basic message operations', async t => {

@@ -25,9 +25,7 @@ export function callSettings(env) {
   return { url: endpoint.origin, apiKey: LIVEKIT_API_KEY, secret: LIVEKIT_API_SECRET, connectOrigins };
 }
 
-export async function joinTopicCall(settings, session, group, id) {
-  if (!settings) throw fail(503, 'Calls are unavailable on this Anycord server.');
-
+async function groupCallRights(session, group) {
   let member;
   try {
     if (group.entity instanceof Api.Chat) {
@@ -47,9 +45,19 @@ export async function joinTopicCall(settings, session, group, id) {
   if (!member || member instanceof Api.ChannelParticipantLeft || member.left || rights?.viewMessages) {
     throw fail(403, 'Join the server before entering this call.');
   }
+  return rights;
+}
+
+export async function joinTopicCall(settings, session, group, id) {
+  if (!settings) throw fail(503, 'Calls are unavailable on this Anycord server.');
+  const direct = group.entity instanceof Api.User;
+  if (direct && (group.entity.bot || group.entity.self || group.entity.deleted || String(group.entity.id) === session.user.id)) {
+    throw fail(400, 'Choose a conversation with another person to call.');
+  }
+  const rights = direct ? null : await groupCallRights(session, group);
   const topic = await session.forum.topic(group, id);
   const canPublish = group.info.canWrite && !topic.closed && !rights?.sendPlain && !rights?.sendMessages;
-  const room = `anycord-${group.info.id}-${id}`;
+  const room = direct ? 'anycord-dm-' + [session.user.id, String(group.entity.id)].sort().join('-') : `anycord-${group.info.id}-${id}`;
   const token = new AccessToken(settings.apiKey, settings.secret, {
     identity: `telegram-${session.user.id}`,
     name: session.user.name,
