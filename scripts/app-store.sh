@@ -5,7 +5,14 @@ work="$RUNNER_TEMP/store"
 bundle=chat.anycord.client
 version=${TAG#v}
 archive="$work/Anycord.xcarchive"
-info="$archive/Products/Applications/App.app/Info.plist"
+platform=${STORE_PLATFORM:-IOS}
+case "$platform" in
+  IOS) info="$archive/Products/Applications/App.app/Info.plist"; flight_path=ios ;;
+  MAC_OS) info="$archive/Products/Applications/Anycord.app/Contents/Info.plist"; flight_path=macos; [[ "$OPERATION" == upload ]] ;;
+  *) exit 2 ;;
+esac
+test "$(plutil -extract CFBundleIdentifier raw "$info")" = "$bundle"
+test "$(plutil -extract CFBundleShortVersionString raw "$info")" = "$version"
 build=$(plutil -extract CFBundleVersion raw "$info")
 
 if [[ "$1" == check ]]; then
@@ -43,7 +50,7 @@ fi
 
 [[ "$1" == "$OPERATION" && ( "$1" == upload || "$1" == submit ) ]]
 : "${STORE_APP_ID:?Kitta app record missing}"
-target=(--app "$STORE_APP_ID" --version "$version" --platform IOS)
+target=(--app "$STORE_APP_ID" --version "$version" --platform "$platform")
 asc builds list "${target[@]}" --build-number "$build" --processing-state all > "$work/builds.json"
 if jq -e '.data | length == 0' "$work/builds.json" > /dev/null; then
   if ! [[ "${APPLE_TEAM_ID:-}" =~ ^[A-Z0-9]{10}$ ]]; then
@@ -57,7 +64,18 @@ if jq -e '.data | length == 0' "$work/builds.json" > /dev/null; then
   options="$work/ExportOptions.plist"
   plutil -create xml1 "$options"
   plutil -insert method -string app-store-connect "$options"
-  plutil -insert destination -string export "$options"
+  destination=export
+  if [[ "$platform" == MAC_OS ]]; then
+    # Xcode signs the MAS app and installer with the team's distribution identities.
+    destination=upload
+    test "$(plutil -extract ITSAppUsesNonExemptEncryption raw -expect bool "$info")" = false
+    asc versions list --app "$STORE_APP_ID" --platform MAC_OS --limit 1 > "$work/mac-versions.json"
+    if jq -e '.data | length == 0' "$work/mac-versions.json" > /dev/null; then
+      asc versions create "${target[@]}" --release-type MANUAL --if-exists skip > /dev/null ||
+        echo 'Could not add the macOS platform to the app record. Checking whether Apple accepts the TestFlight upload.' >&2
+    fi
+  fi
+  plutil -insert destination -string "$destination" "$options"
   plutil -insert signingStyle -string automatic "$options"
   plutil -insert teamID -string "$APPLE_TEAM_ID" "$options"
   plutil -insert manageAppVersionAndBuildNumber -bool NO "$options"
@@ -65,6 +83,9 @@ if jq -e '.data | length == 0' "$work/builds.json" > /dev/null; then
     -exportOptionsPlist "$options" -allowProvisioningUpdates \
     -authenticationKeyPath "$keyfile" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
   rm -f "$keyfile"
+fi
+
+if [[ "$platform" == IOS ]] && jq -e '.data | length == 0' "$work/builds.json" > /dev/null; then
   shopt -s nullglob
   ipas=("$work"/export/*.ipa)
   [[ ${#ipas[@]} == 1 ]]
@@ -111,7 +132,7 @@ if [[ "$OPERATION" == upload ]]; then
       fi
     fi
   fi
-  echo "Apple processed Anycord $version ($build). [View TestFlight](https://appstoreconnect.apple.com/apps/$STORE_APP_ID/testflight/ios)." | tee -a "$GITHUB_STEP_SUMMARY"
+  echo "Apple processed Anycord $version ($build) for $platform. [View TestFlight](https://appstoreconnect.apple.com/apps/$STORE_APP_ID/testflight/$flight_path)." | tee -a "$GITHUB_STEP_SUMMARY"
   exit 0
 fi
 asc versions list "${target[@]}" --include build > "$work/versions.json"

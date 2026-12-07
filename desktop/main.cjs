@@ -2,6 +2,7 @@ const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { loadEnvFile } = require('node:process');
+if (process.mas) process.env.CIFRANTE_NATIVE = '0';
 
 let local;
 let window;

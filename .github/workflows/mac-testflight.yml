@@ -1,0 +1,107 @@
+name: macOS TestFlight
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: ['.github/workflows/mac-testflight.yml', 'scripts/archive-mac-store.sh', 'scripts/package-desktop.mjs', 'scripts/app-store.sh', 'desktop/**']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to deliver to Kitta TestFlight
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-store-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 35
+    environment: kitta
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+      - name: Check the release version
+        if: inputs.tag || github.ref_type == 'tag'
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=$(node -p "require('./package.json').version")
+          test "$TAG" = "v$version"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          CAPACITOR_NODEJS_SKIP_DOWNLOAD: '1'
+      - name: Archive and verify the universal Mac App Store client
+        env:
+          ANYCORD_REQUIRE_TELEGRAM_CREDENTIALS: '1'
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID || secrets.APP_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH || secrets.APP_HASH }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID }}
+        run: bash scripts/archive-mac-store.sh "$RUNNER_TEMP/store"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Anycord-macOS-store-archive
+          path: ${{ runner.temp }}/store/Anycord-macOS-store.xcarchive.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  testflight:
+    needs: archive
+    if: inputs.tag || github.ref_type == 'tag'
+    runs-on: xcode-27
+    timeout-minutes: 70
+    environment: kitta
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      OPERATION: upload
+      STORE_PLATFORM: MAC_OS
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: Anycord-macOS-store-archive
+          path: ${{ runner.temp }}/store
+      - name: Open the archive and install App Store Connect CLI
+        run: |
+          cd "$RUNNER_TEMP/store"
+          ditto -x -k Anycord-macOS-store.xcarchive.zip .
+          codesign --verify --deep --strict Anycord.xcarchive/Products/Applications/Anycord.app
+          mkdir tools
+          curl -fsSL --retry 3 'https://github.com/rudrankriyam/App-Store-Connect-CLI/releases/download/7.13.1/asc_7.13.1_macOS_arm64' -o tools/asc
+          printf '%s\n' '4416e6fb9cfc2dfbf4c5528b259bb13e182bcd41feae43b4aa261217cab9bec3  tools/asc' | shasum -a 256 -c -
+          chmod +x tools/asc
+          echo "$PWD/tools" >> "$GITHUB_PATH"
+      - name: Check Kitta credentials and app record
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID }}
+        run: bash scripts/app-store.sh check
+      - name: Sign, upload and verify the processed macOS build
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || vars.APPLE_TEAM_ID }}
+          TESTFLIGHT_INTERNAL_GROUP_ID: ${{ vars.TESTFLIGHT_INTERNAL_GROUP_ID }}
+        run: bash scripts/app-store.sh upload
