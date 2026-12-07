@@ -2,7 +2,7 @@ name: macOS TestFlight
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     tags: ['v*']
     paths: ['.github/workflows/mac-testflight.yml', 'scripts/archive-mac-store.sh', 'scripts/package-desktop.mjs', 'scripts/app-store.sh', 'desktop/**']
   workflow_dispatch:
@@ -11,6 +11,9 @@ on:
         description: Published release tag to deliver to Kitta TestFlight
         type: string
         required: true
+      archive_run_id:
+        description: Optional tagged macOS TestFlight run whose verified archive should be reused
+        type: string
 
 permissions:
   contents: read
@@ -21,7 +24,7 @@ concurrency:
 
 jobs:
   archive:
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    if: github.event_name != 'workflow_dispatch' || (github.ref == 'refs/heads/master' && !inputs.archive_run_id)
     runs-on: macos-15
     timeout-minutes: 35
     environment: kitta
@@ -62,7 +65,14 @@ jobs:
 
   testflight:
     needs: archive
-    if: inputs.tag || github.ref_type == 'tag'
+    if: >-
+      !cancelled() && (
+        (needs.archive.result == 'success' && (inputs.tag || github.ref_type == 'tag')) ||
+        (needs.archive.result == 'skipped' && inputs.archive_run_id && github.ref == 'refs/heads/master')
+      )
+    permissions:
+      contents: read
+      actions: read
     runs-on: xcode-27
     timeout-minutes: 70
     environment: kitta
@@ -76,8 +86,22 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+      - name: Match the saved archive to its release tag
+        if: inputs.archive_run_id
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.archive_run_id }}
+        run: |
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" |
+            jq -e --arg repo "$GITHUB_REPOSITORY" --arg tag "$TAG" --arg commit "$commit" '
+              .event == "push" and .head_repository.full_name == $repo and
+              .path == ".github/workflows/mac-testflight.yml" and .head_branch == $tag and .head_sha == $commit' > /dev/null
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.archive_run_id || github.run_id }}
           name: Anycord-macOS-store-archive
           path: ${{ runner.temp }}/store
       - name: Open the archive and install App Store Connect CLI

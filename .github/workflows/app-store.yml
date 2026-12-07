@@ -34,7 +34,7 @@ concurrency:
 
 jobs:
   archive:
-    if: github.ref == 'refs/heads/main' && inputs.operation == 'upload' && !inputs.release_archive
+    if: github.ref == 'refs/heads/master' && inputs.operation == 'upload' && !inputs.release_archive
     uses: ./.github/workflows/ios.yml
     with:
       source_ref: ${{ format('refs/tags/{0}', inputs.tag) }}
@@ -44,7 +44,7 @@ jobs:
 
   app-store:
     needs: archive
-    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || (inputs.release_archive && github.ref == format('refs/tags/{0}', inputs.tag))) && (needs.archive.result == 'success' || needs.archive.result == 'skipped') }}
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/master' || (inputs.release_archive && github.ref == format('refs/tags/{0}', inputs.tag))) && (needs.archive.result == 'success' || needs.archive.result == 'skipped') }}
     runs-on: xcode-27
     timeout-minutes: 75
     environment: kitta

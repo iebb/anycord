@@ -2,7 +2,7 @@ name: iOS simulator
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths:
       - .github/workflows/ios.yml
       - capacitor.config.ts
