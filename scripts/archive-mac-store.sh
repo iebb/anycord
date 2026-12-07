@@ -12,8 +12,8 @@ mkdir -p "$archive/Products/Applications"
 app="$archive/Products/Applications/Anycord.app"
 ditto release/Anycord-mas-universal/Anycord.app "$app"
 codesign --verify --deep --strict "$app"
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Anycord"
-lipo -verify_arch arm64 x86_64 "$app/Contents/Frameworks/Electron Framework.framework/Electron Framework"
+lipo "$app/Contents/MacOS/Anycord" -verify_arch arm64 x86_64
+lipo "$app/Contents/Frameworks/Electron Framework.framework/Electron Framework" -verify_arch arm64 x86_64
 codesign -d --entitlements - "$app" > "$work/access.plist" 2>/dev/null
 helper="$app/Contents/Frameworks/Anycord Helper (Renderer).app"
 codesign -d --entitlements - "$helper" > "$work/helper.plist" 2>/dev/null
