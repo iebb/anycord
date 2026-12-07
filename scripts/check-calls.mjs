@@ -104,7 +104,10 @@ try {
 
   await Promise.all(pages.map(async page => {
     await page.goto(server.url);
-    if (await page.evaluate(() => matchMedia('(max-width: 740px)').matches)) await page.getByRole('button', { name: 'general', exact: true }).click();
+    if (await page.evaluate(() => matchMedia('(max-width: 740px)').matches)) {
+      await page.getByRole('button', { name: 'general', exact: true }).click();
+      await page.getByRole('button', { name: 'Channel details', exact: true }).click();
+    }
     await page.getByRole('button', { name: 'Join voice and video', exact: true }).click();
     await page.getByRole('dialog').getByText('Connected', { exact: true }).waitFor().catch(async () => {
       assert.fail(await page.getByRole('dialog').innerText());
