@@ -29,6 +29,11 @@ test('mobile boot tickets, hosted login cookies and reconnection are isolated pe
   const seen = [];
   const upstream = createServer((req, res) => {
     seen.push({ path: req.url, cookie: req.headers.cookie });
+    if (req.url === '/api/forums/10/topics/1/messages/3/media') {
+      assert.equal(req.headers.range, 'bytes=0-1');
+      res.writeHead(206, { 'Content-Type': 'video/quicktime', 'Content-Range': 'bytes 0-1/80', 'Accept-Ranges': 'bytes', 'Content-Length': '2' });
+      res.end(Buffer.from([0, 1])); return;
+    }
     if (req.url === '/api/auth/phone') res.setHeader('Set-Cookie', 'anycord_session=' + 'a'.repeat(64) + '; Secure; HttpOnly');
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ configured: true }));
@@ -61,6 +66,11 @@ test('mobile boot tickets, hosted login cookies and reconnection are isolated pe
   assert.equal(auth.headers.get('set-cookie'), null);
   await call('/auth/status');
   assert.deepEqual(seen.map(x => x.cookie), [undefined, 'anycord_session=' + 'a'.repeat(64)]);
+  const video = await call('/forums/10/topics/1/messages/3/media', { headers: { range: 'bytes=0-1' } });
+  assert.equal(video.status, 206);
+  assert.equal(video.headers.get('content-range'), 'bytes 0-1/80');
+  assert.match(video.headers.get('content-type'), /^video\/quicktime/);
+  assert.deepEqual([...new Uint8Array(await video.arrayBuffer())], [0, 1]);
   await change({ mode: 'direct' });
   assert.equal((await (await call('/auth/status')).json()).stage, 'signed-out');
   await change({ mode: 'hosted', url: 'https://server.example' });

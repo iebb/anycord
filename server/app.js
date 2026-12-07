@@ -441,6 +441,13 @@ function installForums(router, requireUser, calls) {
     const mime = document?.mimeType || 'image/jpeg';
     if (safeImageTypes.has(mime) || ['video/mp4', 'video/webm', 'video/quicktime', 'audio/ogg', 'audio/mp4', 'audio/mpeg'].includes(mime)) res.type(mime);
     else res.attachment(filename(name)).type('application/octet-stream');
+    res.set('Accept-Ranges', 'bytes');
+    const ranges = req.range(content.length, { combine: true });
+    if (ranges === -1) return res.status(416).set('Content-Range', 'bytes */' + content.length).end();
+    if (ranges?.type === 'bytes' && ranges.length === 1) {
+      const { start, end } = ranges[0];
+      return res.status(206).set('Content-Range', `bytes ${start}-${end}/${content.length}`).send(content.subarray(start, end + 1));
+    }
     res.send(content);
   });
 }

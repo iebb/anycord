@@ -18,7 +18,7 @@ function hostedApi(origin, request = https.request) {
     close() { for (const item of pending) item.destroy(); sessionCookie = ''; },
     handle(req, res) {
       const headers = { accept: req.get('accept') || 'application/json' };
-      for (const name of ['content-type', 'content-length']) if (req.headers[name]) headers[name] = req.headers[name];
+      for (const name of ['content-type', 'content-length', 'range']) if (req.headers[name]) headers[name] = req.headers[name];
       if (sessionCookie) headers.cookie = sessionCookie;
       const upstream = request(origin, { path: req.originalUrl, method: req.method, headers }, response => {
         for (const cookie of response.headers['set-cookie'] || []) {
@@ -35,6 +35,9 @@ function hostedApi(origin, request = https.request) {
         }
         res.status(status);
         if (kind) res.type(kind);
+        for (const name of ['accept-ranges', 'content-range', 'content-length']) {
+          if (response.headers[name]) res.set(name, response.headers[name]);
+        }
         if (kind === 'application/octet-stream') res.set('Content-Disposition', 'attachment');
         res.flushHeaders();
         response.on('error', () => res.destroy());

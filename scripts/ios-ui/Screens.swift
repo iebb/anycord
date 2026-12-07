@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import Vision
 
 final class Screens: XCTestCase {
     private struct Geometry: Decodable {
@@ -8,18 +9,41 @@ final class Screens: XCTestCase {
         let theme: String
     }
 
+    private func origin() throws -> String {
+        let resource = try XCTUnwrap(Bundle(for: Screens.self).url(forResource: "Origin", withExtension: "txt"))
+        return try String(contentsOf: resource, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private func setAppearance(_ value: String) async throws {
+        let url = try XCTUnwrap(URL(string: try origin() + "/appearance/" + value))
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
+    }
+    @MainActor
+    private func checkKeyboard(_ keyboard: XCUIElement, light: Bool, screen: String) throws {
+        let attachment = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+        attachment.name = "Anycord-" + screen
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let pixel = try XCTUnwrap(keyboard.screenshot().image.cgImage)
+        let context = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+            bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.interpolationQuality = .high
+        context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let luminance = try XCTUnwrap(context.data).load(as: UInt8.self)
+        if light { XCTAssertGreaterThan(luminance, 146) }
+        else { XCTAssertLessThan(luminance, 140) }
+    }
+
     @MainActor
     func testChatKeyboards() async throws {
         continueAfterFailure = false
-        let resource = try XCTUnwrap(Bundle(for: Screens.self).url(forResource: "Origin", withExtension: "txt"))
-        let origin = try String(contentsOf: resource, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let origin = try self.origin()
         let host = XCUIApplication(bundleIdentifier: "chat.anycord.qa.host")
         defer { host.terminate() }
         for (setting, systemDark) in [("dark", false), ("light", true), ("onyx", false), ("system", false), ("system", true)] {
-            var systemStyle = URLRequest(url: try XCTUnwrap(URL(string: origin + "/appearance/" + (systemDark ? "dark" : "light"))))
-            systemStyle.httpMethod = "POST"
-            let (_, response) = try await URLSession.shared.data(for: systemStyle)
-            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
+            try await setAppearance(systemDark ? "dark" : "light")
             let screen = "keyboard-" + setting
             let expected = setting == "system" ? (systemDark ? "dark" : "light") : setting
             host.launchEnvironment["ANYCORD_CAPTURE_URL"] = origin + "/?screen=" + screen
@@ -49,24 +73,15 @@ final class Screens: XCTestCase {
             XCTAssertEqual(after.viewport - after.bottom, 10, accuracy: 4)
             XCTAssertGreaterThanOrEqual(after.header, 18)
             XCTAssertFalse(host.toolbars["Form Controls"].exists)
-            let pixel = try XCTUnwrap(keyboard.screenshot().image.cgImage)
-            let context = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
-                bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
-            context.interpolationQuality = .high
-            context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            let luminance = try XCTUnwrap(context.data).load(as: UInt8.self)
-            if expected == "light" { XCTAssertGreaterThan(luminance, 146) }
-            else { XCTAssertLessThan(luminance, 140) }
-            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            attachment.name = "Anycord-" + screen + (setting == "system" ? "-" + expected : "")
-            attachment.lifetime = .keepAlways
-            add(attachment)
+            try checkKeyboard(keyboard, light: expected == "light", screen: screen + (setting == "system" ? "-" + expected : ""))
             host.terminate()
         }
     }
 
-    func testOpenTelegramLogin() throws {
+    @MainActor
+    func testOpenTelegramLogin() async throws {
         continueAfterFailure = false
+        try await setAppearance("light")
         let app = XCUIApplication(bundleIdentifier: "chat.anycord.client")
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
@@ -86,5 +101,20 @@ final class Screens: XCTestCase {
         attachment.name = "Anycord-login"
         attachment.lifetime = .keepAlways
         add(attachment)
+
+        let field = app.textFields.firstMatch
+        if field.exists && field.isHittable {
+            field.tap()
+        } else {
+            let text = VNRecognizeTextRequest()
+            try VNImageRequestHandler(cgImage: try XCTUnwrap(image.image.cgImage), options: [:]).perform([text])
+            let placeholder = try XCTUnwrap(text.results?.first { $0.topCandidates(1).first?.string.contains("555") == true })
+            let box = placeholder.boundingBox
+            app.coordinate(withNormalizedOffset: CGVector(dx: box.midX, dy: 1 - box.midY)).tap()
+        }
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        try checkKeyboard(keyboard, light: false, screen: "keyboard-login")
+
     }
 }

@@ -12,6 +12,7 @@ import { usePreferences } from './Preferences.jsx';
 import { AuditLog, BannedMembers, Members } from './Members.jsx';
 import { Avatar, ConfirmDialog, ErrorText, IconButton, initials, Modal, Portrait, tone } from './ui.jsx';
 
+const phoneLayout = '(max-width: 740px), (pointer: coarse) and (orientation: landscape) and (max-width: 980px) and (max-height: 500px)';
 const VoiceCall = lazy(() => import('./VoiceCall.jsx'));
 
 function Switcher({ groups, topics, chooseServer, chooseTopic, close }) {
@@ -170,12 +171,12 @@ function Workspace({ api, user, onProfile, openConnection, signOut, onSessionErr
   const [menu, setMenu] = useState(false);
   const [accountMenu, setAccountMenu] = useState(false);
   const [expanded, setExpanded] = useState(true);
-  const [compact, setCompact] = useState(() => matchMedia('(max-width: 740px)').matches);
+  const [compact, setCompact] = useState(() => matchMedia(phoneLayout).matches);
   const [mobileNav, setMobileNav] = useState(!initial.current);
   const [messagesHome, setMessagesHome] = useState(false);
   const swipe = useRef(null);
   useEffect(() => {
-    const query = matchMedia('(max-width: 740px)');
+    const query = matchMedia(phoneLayout);
     const change = () => setCompact(query.matches);
     query.addEventListener('change', change);
     return () => query.removeEventListener('change', change);

@@ -4,7 +4,7 @@ export function observeKeyboard() {
   const root = document.documentElement;
   function setKeyboard(height) {
     root.toggleAttribute('data-keyboard', height > 0);
-    if (height > 0) root.style.setProperty('--last-keyboard-height', Math.round(height) + 'px');
+    if (height >= 150) root.style.setProperty('--last-keyboard-height', Math.round(height) + 'px');
   }
   if (composerBridge) {
     // UIKit already sizes the web view to the space above the docked keyboard.

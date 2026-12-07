@@ -51,11 +51,17 @@ plutil -insert x -integer "$x" "$harness/TapPoint.plist"
 plutil -insert y -integer "$y" "$harness/TapPoint.plist"
 command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen generate --spec "$harness/project.yml" --project "$harness"
+test_status=0
 xcodebuild test -project "$harness/AnycordScreenCheck.xcodeproj" -scheme AnycordScreenCheck \
   -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO \
-  -derivedDataPath "$dir/Derived" -resultBundlePath "$dir/ScreenCheck.xcresult" CODE_SIGN_IDENTITY=-
+  -derivedDataPath "$dir/Derived" -resultBundlePath "$dir/ScreenCheck.xcresult" CODE_SIGN_IDENTITY=- || test_status=$?
 xcrun xcresulttool export attachments --path "$dir/ScreenCheck.xcresult" --output-path "$dir/attachments"
-for screen in login keyboard-dark keyboard-light keyboard-onyx keyboard-system-dark keyboard-system-light; do
+if (( test_status != 0 )); then
+  jq -r '.. | objects | select(.exportedFileName and ((.suggestedHumanReadableName // "") | startswith("Anycord-"))) | [.exportedFileName, .suggestedHumanReadableName] | @tsv' "$dir/attachments/manifest.json" |
+    while IFS=$'\t' read -r file label; do cp "$dir/attachments/$file" "$dir/${label%%_*}.png"; done
+  exit "$test_status"
+fi
+for screen in login keyboard-login keyboard-dark keyboard-light keyboard-onyx keyboard-system-dark keyboard-system-light; do
   filename=$(jq -er --arg name "Anycord-$screen" 'first(.. | objects | select((.suggestedHumanReadableName // "") | startswith($name)) | .exportedFileName)' "$dir/attachments/manifest.json")
   cp "$dir/attachments/$filename" "$dir/$screen.png"
 done
@@ -69,8 +75,8 @@ if [[ -f scripts/iphone-reference-server.mjs && -f "$harness/capture.js" ]]; the
   xcrun simctl privacy "$udid" grant photos chat.anycord.qa.host
   # Import images into this disposable simulator so PhotoKit renders actual device assets.
   sips -s format jpeg public/welcome.webp --out "$dir/fixture-photo.jpg" >/dev/null
-  xcrun simctl addmedia "$udid" "$dir/fixture-photo.jpg" public/icon-512.png public/icon-192.png
-  for screen in channels messages chat expressions attachments; do
+  xcrun simctl addmedia "$udid" "$dir/fixture-photo.jpg" public/icon-512.png "$dir/welcome.png" "$dir/login.png"
+  for screen in channels messages chat expressions attachments photo-selection; do
     xcrun simctl terminate "$udid" chat.anycord.qa.host 2>/dev/null || true
     SIMCTL_CHILD_ANYCORD_CAPTURE_URL="$origin/?screen=$screen" xcrun simctl launch "$udid" chat.anycord.qa.host
     for attempt in {1..75}; do

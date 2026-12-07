@@ -107,7 +107,7 @@ jobs:
           if [[ -z "$ANYCORD_SERVER_URL" ]]; then
             command -v tesseract >/dev/null || brew install tesseract
             test_scripts="$GITHUB_WORKSPACE/scripts"
-            if [[ -d .workflow-tools/scripts ]]; then test_scripts="$GITHUB_WORKSPACE/.workflow-tools/scripts"; fi
+            if [[ -d .workflow-tools/scripts && -f ios/App/App/ComposerWebView.swift ]]; then test_scripts="$GITHUB_WORKSPACE/.workflow-tools/scripts"; fi
             if [[ -f src/SignIn.jsx ]]; then
               bash "$test_scripts/ios-signin-check.sh" "$device" "$RUNNER_TEMP/ios-screens" 3
               cp "$RUNNER_TEMP/ios-screens/welcome.png" "$screen"

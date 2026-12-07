@@ -14,7 +14,7 @@ function getRecent() {
   catch { return []; }
 }
 
-function EmojiGrid({ query, insert, backspace }) {
+function EmojiGrid({ query, clearSearch, insert, backspace }) {
   const [catalog, setCatalog] = useState(null);
   const [recent, setRecent] = useState(getRecent);
   const [category, setCategory] = useState(() => recent.length ? 'recent' : 0);
@@ -49,7 +49,7 @@ function EmojiGrid({ query, insert, backspace }) {
         title={item.label} onMouseDown={event => event.preventDefault()} onClick={() => choose(item.unicode)}>{item.unicode}</button>)}</div>
     </div>
     <div className="tray-categories"><div>{categories.map(([id, name, Icon]) =>
-      <IconButton key={id} label={name} aria-pressed={category === id && !term} onClick={() => setCategory(id)}><Icon /></IconButton>)}</div>
+      <IconButton key={id} label={name} aria-pressed={category === id && !term} onClick={() => { clearSearch(); setCategory(id); }}><Icon /></IconButton>)}</div>
       <IconButton label="Delete last character" onClick={backspace}><Delete /></IconButton>
     </div>
   </>;
@@ -84,7 +84,7 @@ export function ExpressionTray({ api, insert, backspace, choose, browse, editing
       <button key={key} aria-pressed={key === tab} disabled={editing && key !== 'emoji'} onClick={() => { setTab(key); setQuery(''); }}>{name}</button>)}</div>
     <label className="tray-search"><Search size={18} /><input type="search" aria-label={'Search ' + tab} placeholder={tab === 'emoji' ? 'Find the perfect emoji' : 'Search ' + tab}
       value={query} onChange={event => setQuery(event.target.value)} /></label>
-    {tab === 'emoji' ? <EmojiGrid query={query} insert={insert} backspace={backspace} /> :
+    {tab === 'emoji' ? <EmojiGrid query={query} clearSearch={() => setQuery('')} insert={insert} backspace={backspace} /> :
       <SavedMedia key={tab} api={api} kind={tab} query={query} choose={choose} browse={browse} />}
   </section>;
 }

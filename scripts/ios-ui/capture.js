@@ -13,7 +13,7 @@
   if (screen === 'messages') {
     (await wait('button[aria-label="Messages"]')).click();
     await wait('.dm-row time');
-  } else if (screen === 'chat' || screen === 'expressions' || screen === 'attachments' || screen?.startsWith('keyboard-')) {
+  } else if (screen === 'chat' || screen === 'expressions' || ['attachments', 'photo-selection'].includes(screen) || screen?.startsWith('keyboard-')) {
     (await wait('.topic-button[aria-current="page"]')).click();
     await wait('.unread-divider');
     const img = await wait('.attachment-image img');
@@ -23,9 +23,15 @@
     if (screen === 'expressions') {
       (await wait('button[aria-label="Insert emoji"]')).click();
       await wait('.tray-emoji-grid button');
-    } else if (screen === 'attachments') {
+    } else if (screen === 'attachments' || screen === 'photo-selection') {
       (await wait('button[aria-label="Add attachment"]')).click();
-      await wait('.tray-photo-grid img');
+      const photo = await wait('.tray-photo-grid img');
+      if (screen === 'photo-selection') {
+        photo.closest('button').click();
+        await wait('.composer-context');
+        await wait('.send-button:not([disabled])');
+        if (document.querySelector('.attachment-tray')) throw new Error('The selected photo was not attached to the draft.');
+      }
     } else if (screen.startsWith('keyboard-')) {
       const report = () => {
         const area = document.querySelector('.composer-row textarea').getBoundingClientRect();
