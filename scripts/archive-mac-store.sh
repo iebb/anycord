@@ -14,9 +14,9 @@ ditto release/Anycord-mas-universal/Anycord.app "$app"
 codesign --verify --deep --strict "$app"
 lipo "$app/Contents/MacOS/Anycord" -verify_arch arm64 x86_64
 lipo "$app/Contents/Frameworks/Electron Framework.framework/Electron Framework" -verify_arch arm64 x86_64
-codesign -d --entitlements - "$app" > "$work/access.plist" 2>/dev/null
+codesign -d --entitlements - --xml "$app" > "$work/access.plist" 2>/dev/null
 helper="$app/Contents/Frameworks/Anycord Helper (Renderer).app"
-codesign -d --entitlements - "$helper" > "$work/helper.plist" 2>/dev/null
+codesign -d --entitlements - --xml "$helper" > "$work/helper.plist" 2>/dev/null
 
 python3 - "$archive" "$version" "$build" "$APPLE_TEAM_ID" <<'PY'
 import datetime, pathlib, plistlib, sys
