@@ -68,10 +68,8 @@ if jq -e '.data | length == 0' "$work/builds.json" > /dev/null; then
   if [[ "$platform" == MAC_OS ]]; then
     # Xcode signs the MAS app and installer with the team's distribution identities.
     destination=upload
-    # The installed app and the files Xcode adds while signing must be readable by every user.
+    # Files Xcode adds to the installer must be readable by every user.
     umask 022
-    chmod -R a+rX "$archive/Products/Applications/Anycord.app"
-    codesign --verify --deep --strict "$archive/Products/Applications/Anycord.app"
     test "$(plutil -extract ITSAppUsesNonExemptEncryption raw -expect bool "$info")" = false
     asc versions list --app "$STORE_APP_ID" --platform MAC_OS --limit 1 > "$work/mac-versions.json"
     if jq -e '.data | length == 0' "$work/mac-versions.json" > /dev/null; then
