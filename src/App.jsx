@@ -198,11 +198,11 @@ function Workspace({ api, user, onProfile, openConnection, signOut, onSessionErr
   const [summary, setSummary] = useState(null);
   const memberCount = group?.memberCount ?? (summary?.id === groupId ? summary.count : null);
   useEffect(() => {
-    if (!compact || !mobileNav || messagesHome || !groupId || regular || group?.memberCount != null) return;
+    if (!compact || messagesHome || !groupId || regular) return;
     let active = true;
-    api.summary(groupId).then(value => { if (active) setSummary({ id: groupId, count: value.memberCount }); }, () => {});
+    api.summary(groupId).then(value => { if (active) setSummary({ id: groupId, count: value.memberCount, online: value.onlineCount }); }, () => {});
     return () => { active = false; };
-  }, [api, compact, mobileNav, messagesHome, groupId, group?.memberCount, regular]);
+  }, [api, compact, messagesHome, groupId, regular]);
   const lastChat = useRef('');
   const topic = topics.find(item => item.id === topicId);
   const activeGroupId = useRef(groupId);
@@ -509,6 +509,7 @@ function Workspace({ api, user, onProfile, openConnection, signOut, onSessionErr
         </div>
         {group && topic ? <>
           <Channel key={`${group.id}/${topic.id}`} api={api} compact={compact} visible={!compact || !mobileNav} group={group} topic={topic} mobileNav={() => setMobileNav(true)}
+            onlineCount={summary?.id === groupId ? summary.online : null} createThread={group.canManage && !regular ? () => setDialog('create') : undefined}
             membersOpen={!direct && membersOpen} unread={notifications} onLatest={updatePreview} toggleMembers={() => { setMemberSearch(false); setMembersOpen(!membersOpen); }} manage={() => setDialog('manage')}
             memberPanel={!direct && <>
               {membersOpen && <button className="members-backdrop" onClick={() => setMembersOpen(false)} aria-label="Close member list" />}

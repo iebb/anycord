@@ -121,8 +121,19 @@ function logDescription(action, people) {
   return 'Changed server settings';
 }
 
+function pollInfo(media) {
+  if (!(media instanceof Api.MessageMediaPoll)) return undefined;
+  const { poll, results } = media;
+  const answers = poll.answers.filter(answer => answer.option).map(answer => {
+    const result = results.results?.find(item => Buffer.from(item.option).equals(Buffer.from(answer.option)));
+    return { text: answer.text.text, option: Buffer.from(answer.option).toString('base64'), chosen: Boolean(result?.chosen), count: result?.voters ?? 0 };
+  });
+  return { question: poll.question.text, closed: Boolean(poll.closed), multiple: Boolean(poll.multipleChoice), answers, total: results.totalVoters ?? 0 };
+}
+
 function mediaInfo(message, base) {
   const media = message.media;
+  if (media instanceof Api.MessageMediaPoll) return undefined;
   if (media instanceof Api.MessageMediaPhoto && media.photo instanceof Api.Photo) {
     return { url: base + '/media', name: 'Photo.jpg', image: true };
   }
@@ -136,7 +147,7 @@ function mediaInfo(message, base) {
     return {
       url: base + '/media', name: name || 'Attachment', size: Number(document.size),
       image: /^(image\/(jpeg|png|gif|webp))$/.test(document.mimeType) && Number(document.size) <= 20 * 1024 * 1024,
-      video: Boolean(animated && ['video/mp4', 'video/webm'].includes(document.mimeType) && Number(document.size) <= 20 * 1024 * 1024),
+      animated: Boolean(animated), video: ['video/mp4', 'video/webm', 'video/quicktime'].includes(document.mimeType) && Number(document.size) <= 20 * 1024 * 1024,
       thumbnail: sticker && document.mimeType === 'application/x-tgsticker' && document.thumbs?.length ? base + '/thumbnail' : undefined,
     };
   }
@@ -159,6 +170,11 @@ function uploadMime(buffer) {
   if (buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
   if (/^GIF8[79]a$/.test(buffer.toString('ascii', 0, 6))) return 'image/gif';
   if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (buffer.toString('ascii', 4, 8) === 'ftyp') {
+    const brand = buffer.toString('ascii', 8, 12);
+    if (brand === 'qt  ') return 'video/quicktime';
+    if (/^(isom|iso[2-9]|mp4[12]|M4V |avc1)$/.test(brand)) return 'video/mp4';
+  }
   return 'application/octet-stream';
 }
 
@@ -404,7 +420,7 @@ export class TelegramForum {
           emoji: reaction.emoticon || (reaction.documentId ? '✦' : '⭐'),
           count, chosen: chosenOrder != null, custom: !(reaction instanceof Api.ReactionEmoji),
         })),
-        attachment: mediaInfo(message, mediaBase), embed: linkEmbed(message, mediaBase),
+        poll: pollInfo(message.media), attachment: mediaInfo(message, mediaBase), embed: linkEmbed(message, mediaBase),
       };
     });
   }
@@ -469,10 +485,31 @@ export class TelegramForum {
     return formatted ? this.format(group, topic, result, [message])[0] : message;
   }
 
+  async inlineResults(group, username, query) {
+    const result = await this.client.invoke(new Api.contacts.ResolveUsername({ username }));
+    const bot = result.users?.find(user => user.bot && user.botInlinePlaceholder != null && String(user.id) === String(result.peer?.userId));
+    if (!bot) throw fail(400, 'This account does not support inline results.');
+    const response = await this.client.invoke(new Api.messages.GetInlineBotResults({ bot: getInputUser(bot), peer: group.peer, query, offset: '' }));
+    return { queryId: String(response.queryId), items: response.results.map(item => ({ id: item.id,
+      name: item.title || item.description || item.sendMessage?.message || item.type, description: item.description })) };
+  }
+
   async send(group, topic, text, replyId, upload, nonce, saved) {
     if (replyId) await this.getMessage(group, topic, replyId);
     const replyTo = threadReply(topic, replyId);
     const parameters = { peer: group.peer, message: text, replyTo, randomId: nonce ? bigInt(nonce) : randomId() };
+    if (saved?.kind === 'poll') {
+      const rich = text => new Api.TextWithEntities({ text, entities: [] });
+      const poll = new Api.Poll({ id: bigInt.zero, hash: bigInt.zero, question: rich(saved.question),
+        answers: saved.options.map(text => new Api.InputPollAnswer({ text: rich(text) })) });
+      await this.client.invoke(new Api.messages.SendMedia({ ...parameters, media: new Api.InputMediaPoll({ poll }) }));
+      return;
+    }
+    if (saved?.kind === 'inline') {
+      await this.client.invoke(new Api.messages.SendInlineBotResult({ peer: group.peer, replyTo, randomId: parameters.randomId,
+        queryId: bigInt(saved.queryId), id: saved.id }));
+      return;
+    }
     if (saved) {
       const document = await this.savedDocument(saved.kind, saved.id);
       await this.client.invoke(new Api.messages.SendMedia({ ...parameters, media: new Api.InputMediaDocument({ id: getInputDocument(document) }) }));

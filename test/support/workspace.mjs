@@ -1,4 +1,4 @@
-export function workspaceFixture({ signedIn = false } = {}) {
+export function workspaceFixture({ signedIn = false, theme = 'dark' } = {}) {
   const user = { id: '17', name: 'Jamie Chen', firstName: 'Jamie', lastName: 'Chen', username: 'jamie', about: '', online: true };
   const mara = { id: '21', name: 'Mara Quinn', online: true, nameColor: 5 };
   const eli = { id: '22', name: 'Eli Navarro', online: true };
@@ -57,13 +57,17 @@ export function workspaceFixture({ signedIn = false } = {}) {
       { id: 28, author: eli, text: 'I’ll bring the prints.', date: now - 1200000 },
     ]);
   }
+  let settings = { theme };
   let stage = signedIn ? 'signed-in' : 'signed-out';
   let nextId = 80;
   const privateReads = [];
   function respond(method, url, data = {}) {
     const path = url.pathname.slice(5);
     const json = body => ({ json: body });
-    if (path === 'mobile/preferences') return json({});
+    if (path === 'mobile/preferences') {
+      if (method === 'PUT') settings = { ...settings, ...data };
+      return json(settings);
+    }
     if (path === 'mobile/connection') return json({ mode: 'direct' });
     if (path === 'auth/status') return json({ configured: true, stage, user: stage === 'signed-in' ? user : undefined });
     if (path === 'auth' && method === 'DELETE') { stage = 'signed-out'; return { status: 204 }; }
@@ -87,6 +91,13 @@ export function workspaceFixture({ signedIn = false } = {}) {
     if (path === 'library/gifs') return json([]);
     if (path === 'library/stickers') return json([{ kind: 'stickers', id: '9', name: 'Fox', thumbnail: '/icon-192.png' }]);
     const [, group, operation, topic, action] = path.split('/');
+    if (operation === 'summary') return json({ memberCount: groups.find(item => item.id === group)?.memberCount, onlineCount: 7 });
+    if (action === 'apps') return json({ queryId: '8123', items: [{ id: '1', name: 'Studio schedule' }] });
+    if (path.endsWith('/vote')) {
+      const item = history.get(group + '/' + topic).find(message => message.id === Number(path.split('/').at(-2)));
+      item.poll.answers.forEach(answer => { if (data.options.includes(answer.option)) { answer.chosen = true; answer.count++; } });
+      item.poll.total++; return json(item);
+    }
     if (operation === 'events') return json([]);
     if (operation === 'members') {
       const members = [user, mara, eli].filter(member => member.name.toLowerCase().includes((url.searchParams.get('q') || '').toLowerCase()));
@@ -119,6 +130,11 @@ export function workspaceFixture({ signedIn = false } = {}) {
       if (method === 'GET') return json({ messages, cursor: null });
       const item = { id: ++nextId, date: Date.now(), author: user, own: true, text: data.text || '',
         attachment: data.saved ? { name: 'Fox', image: true, url: '/icon-192.png' } : undefined };
+      if (data.saved?.kind === 'poll') {
+        delete item.attachment;
+        item.poll = { question: data.saved.question, total: 0, answers: data.saved.options.map((text, i) => ({ option: String(i), text, count: 0 })) };
+      }
+      if (data.saved?.kind === 'inline') { delete item.attachment; item.text = 'Studio schedule'; }
       messages.push(item);
       return json(item);
     }

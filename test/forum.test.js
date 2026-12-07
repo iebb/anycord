@@ -187,3 +187,19 @@ test('notification changes are scoped to a verified topic and preserve the durat
   assert.deepEqual(checked, [5, 5, 5, 6]);
   assert.deepEqual(changed, [temporary.mutedUntil / 1000, 2147483647, 0]);
 });
+
+test('composer polls and inline app selections serialize for the selected Telegram topic', async () => {
+  const requests = [];
+  const forum = new TelegramForum({ async invoke(request) { requests.push(request); return {}; } });
+  await forum.send(group, 5, '', null, null, '738', { kind: 'poll', question: 'Which day?', options: ['Friday', 'Monday'] });
+  await forum.send(group, 5, '', null, null, '739', { kind: 'inline', queryId: '753', id: 'result-1' });
+  assert.ok(requests[0] instanceof Api.messages.SendMedia);
+  const poll = requests[0].media.poll;
+  assert.deepEqual(poll.answers.map(a => a.text.text), ['Friday', 'Monday']);
+  assert.ok(poll.answers.every(a => a instanceof Api.InputPollAnswer));
+  assert.ok(requests[1] instanceof Api.messages.SendInlineBotResult);
+  for (const request of requests) {
+    assert.equal(request.replyTo.replyToMsgId, 5);
+    assert.ok(request.getBytes().byteLength > 0);
+  }
+});

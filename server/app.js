@@ -37,6 +37,24 @@ function enforceOrigin(env) {
   };
 }
 
+function mediaSelection(value) {
+  if (value == null) return null;
+  if (value.kind === 'poll') {
+    if (!Array.isArray(value.options) || value.options.length < 2 || value.options.length > 10) throw fail(400, 'Choose 2–10 answers.');
+    const options = value.options.map(text => asText(text, 100));
+    if (new Set(options).size !== options.length) throw fail(400, 'Give each answer a different name.');
+    return { kind: 'poll', question: asText(value.question, 300), options };
+  }
+  if (value.kind === 'inline' && typeof value.queryId === 'string' && /^-?\d{1,19}$/.test(value.queryId) &&
+    BigInt(value.queryId) >= -9223372036854775808n && BigInt(value.queryId) <= 9223372036854775807n) {
+    return { kind: 'inline', queryId: value.queryId, id: asText(value.id, 512) };
+  }
+  if (['gifs', 'stickers'].includes(value.kind) && typeof value.id === 'string' && /^-?\d{1,20}$/.test(value.id)) {
+    return { kind: value.kind, id: value.id };
+  }
+  throw fail(400, 'Invalid media selection.');
+}
+
 function installForums(router, requireUser, calls) {
   router.use(requireUser);
   router.get('/account/profile', async (req, res) => res.json(await req.telegram.forum.account()));
@@ -189,7 +207,7 @@ function installForums(router, requireUser, calls) {
   router.get(group + '/summary', async (req, res) => {
     if (isConversation(req.group.info)) throw fail(404, 'Choose a forum.');
     const { fullChat } = await req.telegram.client.invoke(new Api.channels.GetFullChannel({ channel: req.group.entity }));
-    res.json({ memberCount: fullChat.participantsCount ?? null });
+    res.json({ memberCount: fullChat.participantsCount ?? null, onlineCount: fullChat.onlineCount ?? null });
   });
 
   router.get(group + '/events', async (req, res) => {
@@ -313,11 +331,28 @@ function installForums(router, requireUser, calls) {
     }
     res.status(204).end();
   });
+  router.post(topic + '/apps', async (req, res) => {
+    const current = await checked(req);
+    if (current.closed || !req.group.info.canWrite) throw fail(403, 'You cannot post in this channel.');
+    const username = asText(req.body?.bot, 33).replace(/^@/, '');
+    if (!/^[a-z][a-z0-9_]{3,30}[a-z0-9]$/i.test(username)) throw fail(400, 'Enter a Telegram bot username.');
+    res.json(await req.telegram.forum.inlineResults(req.group, username, asText(req.body?.query, 250, 0)));
+  });
+  router.post(message + '/vote', async (req, res) => {
+    const current = await req.telegram.forum.getMessage(req.group, req.topicId, req.messageId, true);
+    const choices = req.body?.options;
+    if (!current.poll || current.poll.closed || !Array.isArray(choices) || !choices.length ||
+      choices.length > (current.poll.multiple ? current.poll.answers.length : 1) || new Set(choices).size !== choices.length ||
+      !choices.every(option => current.poll.answers.some(answer => answer.option === option))) throw fail(400, 'Choose an available poll answer.');
+    await req.telegram.client.invoke(new Api.messages.SendVote({ peer: req.group.peer, msgId: req.messageId,
+      options: choices.map(option => Buffer.from(option, 'base64')) }));
+    res.json(await req.telegram.forum.getMessage(req.group, req.topicId, req.messageId, true));
+  });
   router.post(messages, upload.single('file'), async (req, res) => {
     const channel = await checked(req);
     if (channel.closed || !req.group.info.canWrite) throw fail(403, 'You cannot post in this channel.');
-    const saved = req.body?.saved;
-    if (saved && (req.file || !['gifs', 'stickers'].includes(saved.kind) || typeof saved.id !== 'string' || !/^-?\d{1,20}$/.test(saved.id))) throw fail(400, 'Invalid media selection.');
+    const saved = mediaSelection(req.body?.saved);
+    if (saved && req.file) throw fail(400, 'Choose one attachment.');
     const attachment = req.file || saved;
     const text = asText(req.body?.text, attachment ? 1024 : 4096, attachment ? 0 : 1);
     const reply = req.body?.reply ? asInt(req.body.reply) : null;
@@ -404,7 +439,7 @@ function installForums(router, requireUser, calls) {
     if (!Buffer.isBuffer(content) || !content.length) throw fail(404, 'Attachment is unavailable.');
     const name = document?.attributes.find(a => a instanceof Api.DocumentAttributeFilename)?.fileName || 'Photo.jpg';
     const mime = document?.mimeType || 'image/jpeg';
-    if (safeImageTypes.has(mime) || ['video/mp4', 'video/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg'].includes(mime)) res.type(mime);
+    if (safeImageTypes.has(mime) || ['video/mp4', 'video/webm', 'video/quicktime', 'audio/ogg', 'audio/mp4', 'audio/mpeg'].includes(mime)) res.type(mime);
     else res.attachment(filename(name)).type('application/octet-stream');
     res.send(content);
   });

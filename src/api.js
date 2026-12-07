@@ -36,6 +36,8 @@ export const live = {
   boosts: group => request(groupPath(group) + '/boosts'),
   callStatus: () => request('/calls'),
   mediaLibrary: kind => request('/library/' + kind),
+  inlineResults: (g, t, bot, query) => request(topicPath(g, t) + '/apps', 'POST', { bot, query }),
+  vote: (g, t, id, options) => request(messagePath(g, t, id) + '/vote', 'POST', { options }),
   joinCall: (group, topic) => request(topicPath(group, topic) + '/call', 'POST'),
   members: (group, { offset = 0, q = '', banned = false } = {}) =>
     request(groupPath(group) + '/members?' + new URLSearchParams({ offset, q, banned: banned ? '1' : '0' })),

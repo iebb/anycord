@@ -5,6 +5,9 @@ import './style.css';
 import { App } from './App.jsx';
 import { PreferencesProvider } from './Preferences.jsx';
 import './mobile.css';
+import { observeKeyboard } from './mobileInput.js';
+
+observeKeyboard();
 
 if (import.meta.env.MODE === 'mobile' && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))) {
   document.documentElement.classList.add('ios-client');

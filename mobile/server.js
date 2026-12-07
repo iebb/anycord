@@ -27,7 +27,8 @@ function hostedApi(origin, request = https.request) {
         }
         const status = response.statusCode;
         const kind = (response.headers['content-type'] || '').split(';')[0];
-        const allowed = ['application/json', 'text/event-stream', 'application/octet-stream', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+        const allowed = ['application/json', 'text/event-stream', 'application/octet-stream', 'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+          'video/mp4', 'video/webm', 'video/quicktime', 'audio/ogg', 'audio/mp4', 'audio/mpeg'];
         if ((status >= 300 && status < 400) || (status !== 204 && !allowed.includes(kind))) {
           response.resume();
           return res.status(502).json({ error: 'This server did not return an Anycord API response.' });

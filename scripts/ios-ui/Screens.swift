@@ -1,6 +1,70 @@
 import XCTest
+import UIKit
 
 final class Screens: XCTestCase {
+    private struct Geometry: Decodable {
+        let x, y, header, bottom, viewport, offset: CGFloat
+        let open: Bool
+        let theme: String
+    }
+
+    @MainActor
+    func testChatKeyboards() async throws {
+        continueAfterFailure = false
+        let resource = try XCTUnwrap(Bundle(for: Screens.self).url(forResource: "Origin", withExtension: "txt"))
+        let origin = try String(contentsOf: resource, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let host = XCUIApplication(bundleIdentifier: "chat.anycord.qa.host")
+        defer { host.terminate() }
+        for (setting, systemDark) in [("dark", false), ("light", true), ("onyx", false), ("system", false), ("system", true)] {
+            var systemStyle = URLRequest(url: try XCTUnwrap(URL(string: origin + "/appearance/" + (systemDark ? "dark" : "light"))))
+            systemStyle.httpMethod = "POST"
+            let (_, response) = try await URLSession.shared.data(for: systemStyle)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
+            let screen = "keyboard-" + setting
+            let expected = setting == "system" ? (systemDark ? "dark" : "light") : setting
+            host.launchEnvironment["ANYCORD_CAPTURE_URL"] = origin + "/?screen=" + screen
+            host.launch()
+            func geometry(open: Bool) async throws -> Geometry {
+                let url = try XCTUnwrap(URL(string: origin + "/geometry/" + screen))
+                for _ in 0..<65 {
+                    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+                    request.timeoutInterval = 2
+                    if let (data, _) = try? await URLSession.shared.data(for: request),
+                       let result = try? JSONDecoder().decode(Geometry.self, from: data), result.open == open,
+                       result.theme == expected { return result }
+                    try await Task.sleep(nanoseconds: 200_000_000)
+                }
+                throw NSError(domain: "InputGeometry", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing geometry for " + screen + " (expected " + expected + ", open " + String(open) + ")"])
+            }
+            let before = try await geometry(open: false)
+            host.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: before.x, dy: before.y)).tap()
+            let keyboard = host.keyboards.firstMatch
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 8), "Expected the iOS software keyboard")
+            let after = try await geometry(open: true)
+            XCTAssertEqual(after.header, before.header, accuracy: 2)
+            XCTAssertEqual(after.offset, 0, accuracy: 2)
+            // Some keyboard layouts expose the suggestion row as a separate accessibility element.
+            XCTAssertGreaterThanOrEqual(keyboard.frame.minY - after.viewport, -6)
+            XCTAssertLessThan(keyboard.frame.minY - after.viewport, 62)
+            XCTAssertEqual(after.viewport - after.bottom, 10, accuracy: 4)
+            XCTAssertGreaterThanOrEqual(after.header, 18)
+            XCTAssertFalse(host.toolbars["Form Controls"].exists)
+            let pixel = try XCTUnwrap(keyboard.screenshot().image.cgImage)
+            let context = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            context.interpolationQuality = .high
+            context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            let luminance = try XCTUnwrap(context.data).load(as: UInt8.self)
+            if expected == "light" { XCTAssertGreaterThan(luminance, 146) }
+            else { XCTAssertLessThan(luminance, 140) }
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = "Anycord-" + screen + (setting == "system" ? "-" + expected : "")
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            host.terminate()
+        }
+    }
+
     func testOpenTelegramLogin() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "chat.anycord.client")

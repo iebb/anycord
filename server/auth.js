@@ -19,7 +19,7 @@ function safeDisconnect(client) {
 export function createTelegramClient(apiId, apiHash, transport) {
   const client = new TelegramClient(new StringSession(''), apiId, apiHash, {
     connectionRetries: 1, requestRetries: 1, retryDelay: 500, timeout: 10,
-    floodSleepThreshold: 0, deviceModel: 'Anycord', appVersion: '0.4.1', transport,
+    floodSleepThreshold: 0, deviceModel: 'Anycord', appVersion: '0.4.2', transport,
   });
   client.setLogLevel('none');
   return client;

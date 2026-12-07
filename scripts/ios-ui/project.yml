@@ -10,10 +10,11 @@ targets:
   ScreenHost:
     type: application
     platform: iOS
-    sources: [Host.swift]
+    sources: [Host.swift, ComposerWebView.swift]
     info:
       path: ScreenHost-Info.plist
       properties:
+        NSPhotoLibraryUsageDescription: Show chosen simulator photos in the attachment tray.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         UIApplicationSceneManifest:
@@ -29,7 +30,7 @@ targets:
   Screens:
     type: bundle.ui-testing
     platform: iOS
-    sources: [Screens.swift, TapPoint.plist]
+    sources: [Screens.swift, TapPoint.plist, Origin.txt]
     dependencies:
       - target: ScreenHost
     settings:

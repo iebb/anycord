@@ -13,13 +13,34 @@
   if (screen === 'messages') {
     (await wait('button[aria-label="Messages"]')).click();
     await wait('.dm-row time');
-  } else if (screen === 'chat') {
+  } else if (screen === 'chat' || screen === 'expressions' || screen === 'attachments' || screen?.startsWith('keyboard-')) {
     (await wait('.topic-button[aria-current="page"]')).click();
     await wait('.unread-divider');
     const img = await wait('.attachment-image img');
     await img.decode();
     const list = document.querySelector('.messages');
     list.scrollTop = list.scrollHeight;
+    if (screen === 'expressions') {
+      (await wait('button[aria-label="Insert emoji"]')).click();
+      await wait('.tray-emoji-grid button');
+    } else if (screen === 'attachments') {
+      (await wait('button[aria-label="Add attachment"]')).click();
+      await wait('.tray-photo-grid img');
+    } else if (screen.startsWith('keyboard-')) {
+      const report = () => {
+        const area = document.querySelector('.composer-row textarea').getBoundingClientRect();
+        const header = document.querySelector('.channel-header').getBoundingClientRect();
+        const bottom = document.querySelector('.composer').getBoundingClientRect().bottom;
+        return fetch('/geometry/' + screen, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+          x: area.x + area.width / 2, y: area.y + area.height / 2, header: header.top, bottom, theme: document.documentElement.dataset.theme,
+          open: document.documentElement.hasAttribute('data-keyboard'), viewport: visualViewport.height, offset: visualViewport.offsetTop,
+        }) });
+      };
+      await report();
+      window.addEventListener('anycord-keyboard', () => setTimeout(report, 650));
+      window.addEventListener('resize', () => setTimeout(report, 450));
+      new MutationObserver(report).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    }
   } else if (screen !== 'channels') return;
   await document.fonts.ready;
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));

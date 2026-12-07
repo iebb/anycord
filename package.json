@@ -1,6 +1,6 @@
 {
   "name": "anycord",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "main": "desktop/main.cjs",
@@ -24,6 +24,7 @@
   "dependencies": {
     "@fontsource-variable/source-sans-3": "^5.3.1",
     "big-integer": "^1.6.52",
+    "emojibase-data": "18.0.0",
     "express": "^5.3.0",
     "livekit-client": "2.26.2",
     "livekit-server-sdk": "2.20.1",

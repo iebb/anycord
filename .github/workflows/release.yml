@@ -33,7 +33,7 @@ jobs:
             exit 0
           fi
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
-          The iPhone workspace follows Discord’s chat, server navigation, and Messages layouts. Open Telegram DMs and group chats from Messages, record voice notes in the composer, and see unread mentions on the server rail.
+          The iPhone keyboard follows your appearance setting. The channel header stays visible while you type. Switch between the keyboard, searchable emoji, saved GIFs, stickers, and recent photos directly beneath the composer.
 
           - Edit your Telegram name, username, bio, and avatar in User Settings.
           - Choose a light, dark, onyx, or system theme. Adjust message density, font size, spacing, previews, timestamp format, and accessibility. Desktop and mobile apps keep preferences across restarts.

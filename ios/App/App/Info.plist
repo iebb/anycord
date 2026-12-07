@@ -29,7 +29,9 @@
 	<key>NSAppTransportSecurity</key>
 	<dict><key>NSAllowsLocalNetworking</key><true/></dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Anycord uses your camera for video calls when you turn it on.</string>
+	<string>Anycord uses your camera when you take a photo or turn on video in a call.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Show photos and videos you choose in the message attachment tray.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Anycord uses your microphone when you record a voice message or turn it on in a call.</string>
 	<key>UIApplicationSceneManifest</key>

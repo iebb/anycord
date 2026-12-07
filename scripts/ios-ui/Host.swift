@@ -16,16 +16,15 @@ final class PreviewScene: UIResponder, UIWindowSceneDelegate {
         guard let scene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: scene)
         let controller = UIViewController()
-        window.overrideUserInterfaceStyle = .dark
-        let view = WKWebView(frame: .zero)
-        view.scrollView.contentInsetAdjustmentBehavior = .never
+        let view = ComposerWebView(frame: .zero, configuration: WKWebViewConfiguration())
         controller.view = view
-        window.rootViewController = controller
+        window.rootViewController = ComposerWindow(controller)
         self.window = window
         window.makeKeyAndVisible()
         // This host is built in the test project only. Load the compiled mobile client with the local fixture.
         if let origin = ProcessInfo.processInfo.environment["ANYCORD_CAPTURE_URL"],
            let url = URL(string: origin), url.scheme == "http", url.host == "127.0.0.1" {
+            view.composer.port = url.port
             view.load(URLRequest(url: url))
         }
     }

@@ -43,7 +43,7 @@ permissions:
 jobs:
   ios:
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -95,6 +95,7 @@ jobs:
             echo "::error::No standard iPhone simulator is available for the single-display launch check."
             exit 1
           fi
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl bootstatus "$device" -b
           app="$RUNNER_TEMP/AnycordDerived/Build/Products/Debug-iphonesimulator/App.app"
           xcrun simctl install "$device" "$app"

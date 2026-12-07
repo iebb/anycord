@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, Bell, BellOff, ChevronDown, ChevronRight, Download, Ellipsis, Gift, Hash, Link2, Lock, MessageSquare, Mic, Pencil, Phone, Pin, Plus, Reply, Search, Send, Smile, SmilePlus, Sticker, Trash2, UserRound, UsersRound, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Bell, BellOff, ChevronDown, ChevronRight, Download, Ellipsis, Gift, Hash, Keyboard, Link2, Lock, MessageSquare, Mic, Pencil, Phone, Pin, Plus, Reply, Search, Send, Smile, SmilePlus, Sticker, Trash2, UserRound, UsersRound, X } from 'lucide-react';
 import { isConversation } from '../server/conversations.js';
 import { UnreadBadge } from './ConversationList.jsx';
+import { AttachmentTray, ExpressionTray } from './ComposerTray.jsx';
+import { ComposerAction, MessagePoll } from './ComposerActions.jsx';
 import { VoiceNote } from './VoiceNote.jsx';
 import { Avatar, ConfirmDialog, ErrorText, IconButton, Modal } from './ui.jsx';
 import { usePreferences } from './Preferences.jsx';
@@ -28,7 +30,7 @@ function Attachment({ file, open }) {
   const { value, reduced } = usePreferences();
   if (value.inlineMedia) {
     if (file.voice) return <audio className="voice-attachment" src={file.url} controls preload="none" aria-label="Voice message" />;
-    if (file.video) return <video key={String(reduced)} className="attachment-video" src={file.url} autoPlay={!reduced} muted loop={!reduced} playsInline controls aria-label={file.name} />;
+    if (file.video) return <video key={String(reduced)} className="attachment-video" src={file.url} autoPlay={file.animated && !reduced} muted={file.animated} loop={file.animated && !reduced} playsInline controls aria-label={file.name} />;
     if (file.thumbnail) return <img className="attachment-sticker" src={file.thumbnail} alt={file.name} loading="lazy" />;
     if (file.image && file.url && !(reduced && /\.gif$/i.test(file.name))) return <button className="attachment-image" onClick={open} aria-label={`View ${file.name}`}><img src={file.url} alt={file.name} /></button>;
   }
@@ -86,6 +88,7 @@ function Message({ item, group, selected, grouped, action, jump, navigate }) {
         {item.pinned && <Pin size={12} aria-label="Pinned" className="pin-marker" />}
       </div>}
       {item.text && <div className={'message-text' + (jumbo ? ' jumbo-emoji' : '')}><LinkText text={item.text} navigate={navigate} />{item.edited && <small className="edited"> (edited)</small>}</div>}
+      {item.poll && <MessagePoll poll={item.poll} vote={options => action('vote', item, options)} />}
       {item.attachment && <Attachment file={item.attachment} open={() => action('preview', item)} />}
       {value.embeds && item.embed && <div className="link-embed">
         {item.embed.site && <small>{item.embed.site}</small>}
@@ -200,7 +203,7 @@ function ChannelNotifications({ topic, regular, direct, submit, close }) {
   </Modal>;
 }
 
-export function Channel({ api, compact, visible, group, topic, mobileNav, toggleMembers, membersOpen, memberPanel, manage, openCall, activeCall, onSessionError, onRead, onLatest, unread, onMuteChange, initialMessage, topics, selectTopic }) {
+export function Channel({ api, compact, visible, group, topic, mobileNav, toggleMembers, membersOpen, memberPanel, manage, openCall, activeCall, onSessionError, onRead, onLatest, unread, onlineCount, createThread, onMuteChange, initialMessage, topics, selectTopic }) {
   const regular = isConversation(group);
   const direct = group.kind === 'direct';
   const label = regular ? group.name : '#' + topic.name;
@@ -218,6 +221,9 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [tray, setTray] = useState('');
+  const selection = useRef({ start: 0, end: 0 });
+  const restoreCaret = useRef(null);
   const [highlight, setHighlight] = useState(null);
   const [atBottom, setAtBottom] = useState(true);
   const scroller = useRef();
@@ -322,6 +328,7 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
         lastScrollTop.current = pane.scrollTop;
       }
     });
+    observer.observe(pane);
     observer.observe(pane.firstElementChild);
     return () => observer.disconnect();
   }, []);
@@ -384,7 +391,8 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
       setReply(null);
       setEdit(null);
       await refresh();
-      composer.current?.focus();
+      setTray('');
+      if (!compact) composer.current?.focus();
     } catch (problem) { showError(problem); }
     finally { setBusy(false); }
   }
@@ -401,6 +409,11 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
       composer.current?.focus();
       return;
     }
+    if (kind === 'vote') {
+      const updated = await api.vote(group.id, topic.id, item.id, emoji);
+      apply(latest.current.map(message => message.id === item.id ? updated : message));
+      return;
+    }
     try {
       let updated;
       if (kind === 'react') updated = await api.react(group.id, topic.id, item.id, emoji);
@@ -415,12 +428,69 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
     } catch (problem) { showError(problem); }
   }
 
+  useEffect(() => {
+    if (!compact || !visible || dialog || !canWrite) setTray('');
+  }, [compact, visible, dialog, canWrite]);
+  useEffect(() => {
+    if (!tray) return;
+    const escape = event => { if (event.key === 'Escape') { event.preventDefault(); setTray(''); } };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [tray]);
+  useLayoutEffect(() => {
+    if (restoreCaret.current == null) return;
+    composer.current?.setSelectionRange(restoreCaret.current, restoreCaret.current);
+    restoreCaret.current = null;
+  }, [draft]);
+  function insertAtCaret(text, erase = false) {
+    const area = composer.current;
+    if (!area || busy) return false;
+    let start = Math.min(selection.current.start, draft.length);
+    const end = Math.min(selection.current.end, draft.length);
+    if (erase && start === end && start > 0) {
+      const prefix = draft.slice(0, start);
+      const segments = typeof Intl.Segmenter === 'function' ? [...new Intl.Segmenter().segment(prefix)].map(item => item.segment) : Array.from(prefix);
+      start -= segments.at(-1).length;
+    }
+    const next = draft.slice(0, start) + text + draft.slice(end);
+    if (next.length > area.maxLength) return false;
+    const caret = start + text.length;
+    selection.current = { start: caret, end: caret };
+    restoreCaret.current = caret;
+    sendNonce.current = null;
+    setDraft(next);
+    return true;
+  }
+  function toggleTray(name) {
+    const area = composer.current;
+    if (area && (!tray || document.activeElement === area)) selection.current = { start: area.selectionStart, end: area.selectionEnd };
+    if (tray === name) {
+      setTray('');
+      if (name === 'expressions') area?.focus({ preventScroll: true });
+    } else {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      setTray(name);
+    }
+  }
+  function browse(accept, capture) {
+    const picker = input.current;
+    picker.accept = accept;
+    if (capture) picker.setAttribute('capture', capture);
+    else picker.removeAttribute('capture');
+    picker.click();
+  }
+  function attach(next) {
+    if (next.size > 20 * 1024 * 1024) { setError('Choose a file under 20 MB.'); return; }
+    setTray(''); sendNonce.current = null; setFile(next); setError('');
+  }
+
   return <main hidden={!visible} className={`channel ${membersOpen ? 'with-members' : ''}`}>
     <header className="channel-header">
       <IconButton className="navigation-toggle" label="Open channels" onClick={mobileNav}><ArrowLeft size={24} /><UnreadBadge count={unread} /></IconButton>
       <HeadingIcon size={21} className="hash-heading" />
       {compact ? <button className="channel-name-button" aria-label={direct ? 'Conversation details' : 'Channel details'} onClick={() => setDialog({ kind: 'details' })}>
-        <span className="channel-name">{topic.icon && !topic.name.startsWith(topic.icon) && topic.icon + ' '}{topic.name}</span><ChevronRight size={15} /></button> : <strong className="channel-name">{topic.name}</strong>}
+        <span className="channel-title"><span><strong className="channel-name">{topic.icon && !topic.name.startsWith(topic.icon) && topic.icon + ' '}{topic.name}</strong><ChevronRight size={15} /></span>
+          {onlineCount > 0 && <small><i />{onlineCount.toLocaleString()} Online</small>}</span></button> : <strong className="channel-name">{topic.name}</strong>}
       {topic.description && <span className="channel-description">{topic.description}</span>}
       <div className="channel-controls">
         {openCall && (!compact || activeCall || direct) && <IconButton label={activeCall ? 'Open call' : 'Join voice and video'} onClick={openCall}><Phone size={18} /></IconButton>}
@@ -466,7 +536,7 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
       {notice && <div className="toast" role="status">{notice}</div>}
     </div>
 
-    <footer className="composer-wrap">
+    <footer className={'composer-wrap' + (tray ? ' tray-open' : '')}>
       <ErrorText>{error}</ErrorText>
       {!canWrite ? <div className="readonly"><Lock size={16} /> You can’t send messages in this {direct ? 'conversation' : regular ? 'group' : 'channel'}.</div> :
         <form className="composer" onSubmit={submit}>
@@ -478,32 +548,43 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
             <input hidden type="file" ref={input} aria-label="Choose attachment" onChange={event => {
               const next = event.target.files?.[0];
               event.target.value = '';
-              if (!next) return;
-              if (next.size > 20 * 1024 * 1024) { setError('Choose a file under 20 MB.'); return; }
-              sendNonce.current = null; setFile(next); setError('');
+              if (next) attach(next);
             }} />
-            <IconButton label={compact ? 'Add attachment' : 'Attach file'} disabled={Boolean(edit) || busy} onClick={() => { if (compact) { setDialog({ kind: 'attachments' }); return; } input.current.accept = ''; input.current.click(); }}><Plus size={19} /></IconButton>
+            <IconButton label={compact ? tray === 'attachments' ? 'Close attachment tray' : 'Add attachment' : 'Attach file'} disabled={Boolean(edit) || busy}
+              aria-expanded={compact ? tray === 'attachments' : undefined} onClick={() => compact ? toggleTray('attachments') : browse('')}>
+              {tray === 'attachments' ? <X /> : <Plus />}</IconButton>
             <textarea ref={composer} aria-label={`Message ${label}`} placeholder={`Message ${label}`} rows="1"
-              maxLength={file || edit?.attachment ? 1024 : 4096} value={draft} disabled={busy}
-              onChange={event => { setDraft(event.target.value); sendNonce.current = null; }}
+              maxLength={file || edit?.attachment ? 1024 : 4096} value={draft}
+              onFocus={() => { if (compact) setTray(''); }}
+              onBlur={event => { selection.current = { start: event.target.selectionStart, end: event.target.selectionEnd }; }}
+              onSelect={event => { selection.current = { start: event.target.selectionStart, end: event.target.selectionEnd }; }}
+              onBeforeInput={event => { if (busy) event.preventDefault(); }}
+              onChange={event => { if (!busy) { setDraft(event.target.value); sendNonce.current = null; } }}
               onKeyDown={event => {
-                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing &&
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229 &&
                     (!matchMedia('(pointer: coarse)').matches || event.ctrlKey)) { event.preventDefault(); void submit(); }
               }} />
             <IconButton className="media-button" label="Choose a GIF" disabled={Boolean(edit) || busy} onClick={() => setDialog({ kind: 'gifs' })}><span className="gif-icon">GIF</span></IconButton>
             <IconButton className="media-button" label="Choose a sticker" disabled={Boolean(edit) || busy} onClick={() => setDialog({ kind: 'stickers' })}><Sticker /></IconButton>
             {compact && !draft && !file && !edit && <IconButton label="Send a gift" onClick={() => setDialog({ kind: 'gift' })}><Gift /></IconButton>}
             <div className="composer-emoji">
-              <IconButton label="Insert emoji" onClick={() => setEmojiOpen(!emojiOpen)} aria-expanded={emojiOpen}><Smile size={19} /></IconButton>
-              {emojiOpen && <div className="popup emoji-picker">{emojis.map(emoji => <button type="button" key={emoji} onClick={() => {
+              <IconButton label={tray === 'expressions' ? 'Show keyboard' : 'Insert emoji'} disabled={busy}
+                onClick={() => compact ? toggleTray('expressions') : setEmojiOpen(!emojiOpen)} aria-expanded={compact ? tray === 'expressions' : emojiOpen}>
+                {tray === 'expressions' ? <Keyboard /> : <Smile />}</IconButton>
+              {!compact && emojiOpen && <div className="popup emoji-picker">{emojis.map(emoji => <button type="button" key={emoji} onClick={() => {
                 setDraft(value => value + emoji); sendNonce.current = null; setEmojiOpen(false); composer.current?.focus();
               }}>{emoji}</button>)}</div>}
             </div>
             {compact && !edit && !file && !draft.trim() && <IconButton label="Record a voice message" onClick={() => setDialog({ kind: 'voice' })}><Mic /></IconButton>}
-            <button className="send-button" hidden={!edit && !file && !draft.trim() && (compact || !matchMedia('(pointer: coarse)').matches)} aria-label={edit ? 'Save message' : 'Send message'}
+            <button className="send-button" onMouseDown={event => event.preventDefault()} hidden={!edit && !file && !draft.trim() && (compact || !matchMedia('(pointer: coarse)').matches)} aria-label={edit ? 'Save message' : 'Send message'}
               disabled={busy || (!draft.trim() && !file && !edit?.attachment)}><Send size={17} /></button>
           </div>
         </form>}
+      {compact && canWrite && tray === 'expressions' && <ExpressionTray api={api} editing={Boolean(edit)} close={() => setTray('')}
+        insert={insertAtCaret} backspace={() => insertAtCaret('', true)} browse={browse} choose={attach} />}
+      {compact && canWrite && tray === 'attachments' && <AttachmentTray browse={browse} select={attach} close={() => setTray('')}
+        poll={!direct || group.bot ? () => setDialog({ kind: 'poll' }) : null}
+        thread={createThread && (() => { setTray(''); createThread(); })} apps={() => setDialog({ kind: 'apps' })} />}
     </footer>
     {memberPanel}
     {dialog?.kind === 'voice' && <VoiceNote close={() => setDialog(null)} choose={note => { sendNonce.current = null; setFile(note); setDialog(null); }} />}
@@ -512,13 +593,11 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
       <div className="gift-links"><a href="tg://premium_multigift">Open Telegram gifts</a><a href="https://t.me/PremiumBot" target="_blank" rel="noreferrer">Open Premium Bot</a></div>
     </Modal>}
 
-    {dialog?.kind === 'attachments' && <Modal title="Add to message" close={() => setDialog(null)}>
-      <div className="mobile-actions">
-        <button onClick={() => { setDialog(null); input.current.accept = ''; input.current.click(); }}><Plus />Upload a file</button>
-        <button onClick={() => setDialog({ kind: 'gifs' })}><Search />Choose a GIF</button>
-        <button onClick={() => setDialog({ kind: 'stickers' })}><Sticker />Choose a sticker</button>
-      </div>
-    </Modal>}
+    {['poll', 'apps'].includes(dialog?.kind) && <ComposerAction kind={dialog.kind} api={api} group={group.id} topic={topic.id} close={() => setDialog(null)}
+      send={async (saved, nonce) => {
+        await api.send(group.id, topic.id, { text: '', saved, nonce, reply: reply?.id });
+        setReply(null); shouldScroll.current = true; await refresh();
+      }} />}
     {dialog?.kind === 'details' && <Modal title={label} close={() => setDialog(null)}>
       <div className="mobile-actions">
         {!direct && <button onClick={() => { setDialog(null); toggleMembers(); }}><UsersRound />Members</button>}
@@ -530,7 +609,7 @@ export function Channel({ api, compact, visible, group, topic, mobileNav, toggle
     </Modal>}
     {['gifs', 'stickers'].includes(dialog?.kind) && <MediaPicker api={api} kind={dialog.kind} close={() => setDialog(null)}
       select={item => { setFile(item); sendNonce.current = null; setDialog(null); composer.current?.focus(); }}
-      upload={accept => { setDialog(null); input.current.accept = accept; input.current.click(); }} />}
+      upload={accept => { setDialog(null); browse(accept); }} />}
     {['pins', 'search'].includes(dialog?.kind) && <SearchDialog api={api} group={group} topic={topic} topics={topics} kind={dialog.kind} close={() => setDialog(null)}
       jump={(id, target) => target && target !== topic.id ? selectTopic(target, id) : jump(id)} />}
     {dialog?.kind === 'notifications' && <ChannelNotifications topic={topic} regular={regular} direct={direct} close={() => setDialog(null)}

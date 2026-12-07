@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { defaultPreferences, preferences } from '../server/preferences.js';
 import { request } from './api.js';
+import { composerBridge } from './mobileInput.js';
 
 const key = 'anycord.preferences.v1';
 const desktop = window.anycordDesktop;
@@ -60,6 +61,10 @@ export function PreferencesProvider({ children }) {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--chrome').trim());
     if (ready) desktop?.setTheme(theme).catch(() => {});
   }, [theme, reduced, value.density, value.fontSize, value.spacing, value.underlineLinks, ready]);
+
+  useLayoutEffect(() => {
+    if (ready && composerBridge) composerBridge.postMessage({ action: 'theme', value: value.theme }).catch(() => {});
+  }, [ready, value.theme]);
 
   function update(changes) {
     const next = preferences({ ...current.current, ...changes });
