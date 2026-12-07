@@ -103,10 +103,12 @@ final class ComposerBridge: NSObject, WKScriptMessageHandlerWithReply {
 
     private func thumbnail(for asset: PHAsset) async -> String? {
         let options = PHImageRequestOptions()
-        options.deliveryMode = .fastFormat
+        // Fast-format requests can return nil before Photos has cached a new import.
+        options.deliveryMode = .highQualityFormat
         options.resizeMode = .fast
         return await withCheckedContinuation { continuation in
-            images.requestImage(for: asset, targetSize: CGSize(width: 200, height: 200), contentMode: .aspectFill, options: options) { image, _ in
+            images.requestImage(for: asset, targetSize: CGSize(width: 200, height: 200), contentMode: .aspectFill, options: options) { image, info in
+                if info?[PHImageResultIsDegradedKey] as? Bool == true { return }
                 continuation.resume(returning: image?.jpegData(compressionQuality: 0.68)?.base64EncodedString())
             }
         }

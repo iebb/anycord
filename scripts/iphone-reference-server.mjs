@@ -37,6 +37,7 @@ if (process.argv[4]) {
 app.post('/geometry/:screen', (req, res) => { geometry.set(req.params.screen, req.body); res.sendStatus(204); });
 app.get('/geometry/:screen', (req, res) => geometry.has(req.params.screen) ? res.json(geometry.get(req.params.screen)) : res.sendStatus(404));
 app.get('/capture.js', (_req, res) => res.sendFile(resolve('scripts/ios-ui/capture.js')));
+app.post('/capture-error', (req, res) => { console.error('Simulator capture:', req.body.screen, req.body.message); res.sendStatus(204); });
 app.post('/ready/:screen', (req, res) => { ready.add(req.params.screen); res.sendStatus(204); });
 app.get('/ready/:screen', (req, res) => res.sendStatus(ready.has(req.params.screen) ? 204 : 404));
 app.use(express.static(directory));

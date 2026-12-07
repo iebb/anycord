@@ -51,4 +51,5 @@
   await document.fonts.ready;
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   await fetch('/ready/' + screen, { method: 'POST' });
-})();
+})().catch(error => fetch('/capture-error', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ screen: new URLSearchParams(location.search).get('screen'), message: error.message }) }));
